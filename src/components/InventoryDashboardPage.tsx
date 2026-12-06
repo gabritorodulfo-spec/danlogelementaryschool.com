@@ -26,6 +26,7 @@ import {
   InventoryStatus,
   SiteFrontendConfig,
 } from '../types/schoolConfig';
+import { printHtmlViaIframe } from '../utils/printDocument';
 
 export const INVENTORY_CATEGORIES: InventoryCategory[] = [
   'Equipment',
@@ -518,15 +519,6 @@ export function InventoryDashboardPage({
       )
       .join('');
 
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    document.body.appendChild(iframe);
-
     const printableHtml = `<!doctype html>
 <html>
   <head>
@@ -576,19 +568,7 @@ export function InventoryDashboardPage({
   </body>
 </html>`;
 
-    const docRef = iframe.contentWindow?.document;
-    if (!docRef) return;
-    docRef.open();
-    docRef.write(printableHtml);
-    docRef.close();
-
-    window.setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      window.setTimeout(() => {
-        iframe.remove();
-      }, 1500);
-    }, 300);
+    printHtmlViaIframe(printableHtml);
   };
 
   return (
@@ -1200,7 +1180,7 @@ export function InventoryDashboardPage({
                           type="text"
                           value={newUser}
                           onChange={(e) => setNewUser(e.target.value)}
-                          placeholder="e.g., Ms. Marisol Mendoza · Grade 1 Sampaguita"
+                          placeholder="e.g., JOAN RANERA LECETIVO · Kindergarten"
                           className="w-full px-3 py-2 text-xs bg-[#F8F9FA] border border-[#DCE0E6] rounded-lg focus:outline-none focus:border-[#111315]"
                         />
                       </div>

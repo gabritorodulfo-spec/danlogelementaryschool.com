@@ -6,9 +6,11 @@ import {
   ClipboardList,
   Forward,
   Package,
+  Pencil,
   Plus,
   Search,
   Send,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import type {
   MaterialRequisitionCategory,
   PrincipalRequisitionStatus,
   RequisitionUrgency,
+  StaffMemberRecord,
 } from '../types/schoolConfig';
 
 interface TeacherIdentity {
@@ -792,9 +795,31 @@ export function TeacherMaterialRequisitionView({
   );
 }
 
+export interface Ao2RequisitionFormPayload {
+  teacherId?: string;
+  itemName: string;
+  category: MaterialRequisitionCategory;
+  quantity: number;
+  unit: string;
+  urgency: RequisitionUrgency;
+  neededBy?: string;
+  purpose: string;
+  ao2Status?: Ao2RequisitionStatus;
+  ao2Note?: string;
+}
+
 interface Ao2MaterialRequisitionViewProps {
   accentColor: string;
   requisitions: MaterialRequisition[];
+  staffRecords?: StaffMemberRecord[];
+  ao2ActorId?: string;
+  ao2ActorName?: string;
+  onCreateRequisition?: (payload: Ao2RequisitionFormPayload) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateRequisition?: (
+    id: string,
+    payload: Omit<Ao2RequisitionFormPayload, 'ao2Status' | 'ao2Note'>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteRequisition?: (id: string) => Promise<{ ok: boolean; error?: string }>;
   onReviewRequisition: (
     id: string,
     payload: { ao2Status?: Ao2RequisitionStatus; ao2Note?: string }
@@ -804,6 +829,12 @@ interface Ao2MaterialRequisitionViewProps {
 export function Ao2MaterialRequisitionView({
   accentColor,
   requisitions,
+  staffRecords = [],
+  ao2ActorId = 'staff-danlog-gabrito',
+  ao2ActorName = 'AO-II Administrator',
+  onCreateRequisition,
+  onUpdateRequisition,
+  onDeleteRequisition,
   onReviewRequisition,
 }: Ao2MaterialRequisitionViewProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | Ao2RequisitionStatus>('ALL');
@@ -811,9 +842,62 @@ export function Ao2MaterialRequisitionView({
   const [search, setSearch] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
     null
   );
+
+  // Add New Material Requisition modal state
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addTeacherId, setAddTeacherId] = useState(ao2ActorId);
+  const [addItemName, setAddItemName] = useState('');
+  const [addCategory, setAddCategory] = useState<MaterialRequisitionCategory>('School Supplies');
+  const [addQuantity, setAddQuantity] = useState('1');
+  const [addUnit, setAddUnit] = useState('pcs');
+  const [addUrgency, setAddUrgency] = useState<RequisitionUrgency>('Routine');
+  const [addNeededBy, setAddNeededBy] = useState('');
+  const [addPurpose, setAddPurpose] = useState('');
+  const [addStatus, setAddStatus] = useState<Ao2RequisitionStatus>('Pending Review');
+  const [addNote, setAddNote] = useState('');
+  const [addError, setAddError] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
+
+  // Inline Edit Material Requisition state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    teacherId: string;
+    itemName: string;
+    category: MaterialRequisitionCategory;
+    quantity: string;
+    unit: string;
+    urgency: RequisitionUrgency;
+    neededBy: string;
+    purpose: string;
+  }>({
+    teacherId: ao2ActorId,
+    itemName: '',
+    category: 'School Supplies',
+    quantity: '1',
+    unit: 'pcs',
+    urgency: 'Routine',
+    neededBy: '',
+    purpose: '',
+  });
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  const requesterOptions = useMemo(() => {
+    const opts: { id: string; label: string }[] = [
+      { id: ao2ActorId, label: `${ao2ActorName} (AO-II / School Office)` },
+    ];
+    for (const st of staffRecords) {
+      if (st.id === ao2ActorId) continue;
+      opts.push({
+        id: st.id,
+        label: `${st.fullName} — ${st.assignedGradeLabel}`,
+      });
+    }
+    return opts;
+  }, [staffRecords, ao2ActorId, ao2ActorName]);
 
   const counts = useMemo(
     () => ({
@@ -865,20 +949,174 @@ export function Ao2MaterialRequisitionView({
     });
   };
 
+  const handleOpenAddModal = () => {
+    setAddTeacherId(ao2ActorId);
+    setAddItemName('');
+    setAddCategory('School Supplies');
+    setAddQuantity('1');
+    setAddUnit('pcs');
+    setAddUrgency('Routine');
+    setAddNeededBy('');
+    setAddPurpose('');
+    setAddStatus('Pending Review');
+    setAddNote('');
+    setAddError('');
+    setShowAddModal(true);
+  };
+
+  const handleCreateSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onCreateRequisition) return;
+    setAddError('');
+    const qtyNum = Math.round(Number(addQuantity) || 0);
+    if (addItemName.trim().length < 2) {
+      setAddError('Enter a material or equipment name (at least 2 characters).');
+      return;
+    }
+    if (qtyNum < 1) {
+      setAddError('Quantity must be 1 or greater.');
+      return;
+    }
+    if (addPurpose.trim().length < 4) {
+      setAddError('Provide a brief purpose or justification (at least 4 characters).');
+      return;
+    }
+
+    setIsCreating(true);
+    const res = await onCreateRequisition({
+      teacherId: addTeacherId,
+      itemName: addItemName.trim(),
+      category: addCategory,
+      quantity: qtyNum,
+      unit: addUnit.trim() || 'pcs',
+      urgency: addUrgency,
+      neededBy: addNeededBy.trim() || undefined,
+      purpose: addPurpose.trim(),
+      ao2Status: addStatus,
+      ao2Note: addNote.trim() || undefined,
+    });
+    setIsCreating(false);
+
+    if (!res.ok) {
+      setAddError(res.error || 'Could not add material requisition.');
+      return;
+    }
+
+    setShowAddModal(false);
+    setFeedback({
+      kind: 'success',
+      message: `Added material requisition "${addItemName.trim()}" (${qtyNum} ${addUnit.trim() || 'pcs'}).`,
+    });
+  };
+
+  const handleStartEdit = (req: MaterialRequisition) => {
+    setConfirmDeleteId(null);
+    setEditingId(req.id);
+    setEditDraft({
+      teacherId: req.teacherId,
+      itemName: req.itemName,
+      category: req.category,
+      quantity: String(req.quantity),
+      unit: req.unit,
+      urgency: req.urgency,
+      neededBy: req.neededBy ?? '',
+      purpose: req.purpose,
+    });
+    setFeedback(null);
+  };
+
+  const handleSaveEdit = async (e: FormEvent, reqId: string) => {
+    e.preventDefault();
+    if (!onUpdateRequisition) return;
+    const qtyNum = Math.round(Number(editDraft.quantity) || 0);
+    if (editDraft.itemName.trim().length < 2) {
+      setFeedback({
+        kind: 'error',
+        message: 'Material or equipment name must be at least 2 characters.',
+      });
+      return;
+    }
+    if (qtyNum < 1) {
+      setFeedback({ kind: 'error', message: 'Quantity must be 1 or greater.' });
+      return;
+    }
+    if (editDraft.purpose.trim().length < 4) {
+      setFeedback({
+        kind: 'error',
+        message: 'Provide a brief purpose or justification (at least 4 characters).',
+      });
+      return;
+    }
+
+    setIsUpdating(true);
+    const res = await onUpdateRequisition(reqId, {
+      teacherId: editDraft.teacherId,
+      itemName: editDraft.itemName.trim(),
+      category: editDraft.category,
+      quantity: qtyNum,
+      unit: editDraft.unit.trim() || 'pcs',
+      urgency: editDraft.urgency,
+      neededBy: editDraft.neededBy.trim() || undefined,
+      purpose: editDraft.purpose.trim(),
+    });
+    setIsUpdating(false);
+
+    if (!res.ok) {
+      setFeedback({ kind: 'error', message: res.error || 'Could not update material requisition.' });
+      return;
+    }
+    setEditingId(null);
+    setFeedback({
+      kind: 'success',
+      message: `Updated material requisition "${editDraft.itemName.trim()}".`,
+    });
+  };
+
+  const handleConfirmDelete = async (req: MaterialRequisition) => {
+    if (!onDeleteRequisition) return;
+    setBusyId(req.id);
+    setFeedback(null);
+    const res = await onDeleteRequisition(req.id);
+    setBusyId(null);
+    setConfirmDeleteId(null);
+    if (!res.ok) {
+      setFeedback({ kind: 'error', message: res.error || 'Could not delete material requisition.' });
+      return;
+    }
+    if (editingId === req.id) setEditingId(null);
+    setFeedback({
+      kind: 'success',
+      message: `Deleted material requisition "${req.itemName}".`,
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h4 className="font-display text-lg font-semibold text-[#111315]">
-            Faculty Material Requisitions — AO-II Review Desk
+            Faculty Material Requisitions — AO-II Management &amp; Review Desk
           </h4>
           <p className="text-xs text-[#525866]">
-            Review teacher requests for school supplies, equipment, and other materials. Add notes,
-            approve or decline directly, or endorse to the School Principal for executive action.
+            Add new requisitions, update or delete entries, save review notes, approve or decline
+            directly, or endorse to the School Principal for executive action.
           </p>
         </div>
-        <div className="text-xs font-mono tabular-nums text-[#525866]">
-          {counts.total} total request{counts.total === 1 ? '' : 's'}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <span className="text-xs font-mono tabular-nums text-[#525866]">
+            {counts.total} total request{counts.total === 1 ? '' : 's'}
+          </span>
+          {onCreateRequisition && (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              style={{ backgroundColor: accentColor }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-95 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Material Requisition</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1030,6 +1268,9 @@ export function Ao2MaterialRequisitionView({
           {filtered.map((req) => {
             const noteValue = noteDrafts[req.id] ?? req.ao2Note ?? '';
             const isBusy = busyId === req.id;
+            const isEditing = editingId === req.id;
+            const isConfirmingDelete = confirmDeleteId === req.id;
+
             return (
               <article
                 key={req.id}
@@ -1062,20 +1303,247 @@ export function Ao2MaterialRequisitionView({
                     <p className="text-xs text-[#525866]">{req.purpose}</p>
                   </div>
 
-                  <div className="text-left sm:text-right shrink-0 space-y-0.5">
-                    <div className={`text-xs font-semibold ${statusTextTone(req.ao2Status)}`}>
-                      AO-II Status: {req.ao2Status}
-                    </div>
-                    <div className="text-[11px] font-mono text-[#64748B] tabular-nums">
-                      Submitted {req.submittedAt}
-                    </div>
-                    {req.ao2ReviewedAt && (
+                  <div className="flex flex-col items-start sm:items-end shrink-0 gap-2">
+                    <div className="text-left sm:text-right space-y-0.5">
+                      <div className={`text-xs font-semibold ${statusTextTone(req.ao2Status)}`}>
+                        AO-II Status: {req.ao2Status}
+                      </div>
                       <div className="text-[11px] font-mono text-[#64748B] tabular-nums">
-                        Reviewed {req.ao2ReviewedAt}
+                        Submitted {req.submittedAt}
+                      </div>
+                      {req.ao2ReviewedAt && (
+                        <div className="text-[11px] font-mono text-[#64748B] tabular-nums">
+                          Reviewed {req.ao2ReviewedAt}
+                        </div>
+                      )}
+                    </div>
+
+                    {(onUpdateRequisition || onDeleteRequisition) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onUpdateRequisition && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              isEditing ? setEditingId(null) : handleStartEdit(req)
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#DCE0E6] bg-[#F8FAFC] text-[#111315] hover:bg-[#EAEDF1] cursor-pointer disabled:opacity-60"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>{isEditing ? 'Close Edit' : 'Edit Entry'}</span>
+                          </button>
+                        )}
+                        {onDeleteRequisition &&
+                          (isConfirmingDelete ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleConfirmDelete(req)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#B91C1C] text-white hover:bg-[#991B1B] cursor-pointer disabled:opacity-60"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Confirm Delete</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-1 text-[11px] font-semibold rounded-md border border-[#DCE0E6] text-[#525866] hover:text-[#111315] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(req.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer disabled:opacity-60"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          ))}
                       </div>
                     )}
                   </div>
                 </div>
+
+                {/* Inline AO-II Entry Edit Form */}
+                {isEditing && onUpdateRequisition && (
+                  <form
+                    onSubmit={(e) => void handleSaveEdit(e, req.id)}
+                    className="rounded-xl border border-[#CBD8D0] bg-[#F7FAF8] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#0B291E]">
+                        Update Requisition Entry
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="text-xs text-[#525866] hover:text-[#111315] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                          Requested By / Assigned To
+                        </label>
+                        <select
+                          value={editDraft.teacherId}
+                          onChange={(e) =>
+                            setEditDraft((p) => ({ ...p, teacherId: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                        >
+                          {!requesterOptions.some((o) => o.id === editDraft.teacherId) && (
+                            <option value={editDraft.teacherId}>{req.teacherName}</option>
+                          )}
+                          {requesterOptions.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                          Material / Equipment Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={editDraft.itemName}
+                          onChange={(e) =>
+                            setEditDraft((p) => ({ ...p, itemName: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                          Category
+                        </label>
+                        <select
+                          value={editDraft.category}
+                          onChange={(e) =>
+                            setEditDraft((p) => ({
+                              ...p,
+                              category: e.target.value as MaterialRequisitionCategory,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                        >
+                          <option value="School Supplies">School Supplies</option>
+                          <option value="Equipment">Equipment</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                          Quantity
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          required
+                          value={editDraft.quantity}
+                          onChange={(e) =>
+                            setEditDraft((p) => ({ ...p, quantity: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                          Unit
+                        </label>
+                        <input
+                          type="text"
+                          value={editDraft.unit}
+                          onChange={(e) =>
+                            setEditDraft((p) => ({ ...p, unit: e.target.value }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                          Priority &amp; Needed By
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select
+                            value={editDraft.urgency}
+                            onChange={(e) =>
+                              setEditDraft((p) => ({
+                                ...p,
+                                urgency: e.target.value as RequisitionUrgency,
+                              }))
+                            }
+                            className="w-full px-2 py-1.5 text-xs rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                          >
+                            <option value="Routine">Routine</option>
+                            <option value="Priority">Priority</option>
+                            <option value="Urgent">Urgent</option>
+                          </select>
+                          <input
+                            type="date"
+                            value={editDraft.neededBy}
+                            onChange={(e) =>
+                              setEditDraft((p) => ({ ...p, neededBy: e.target.value }))
+                            }
+                            className="w-full px-2 py-1.5 text-xs font-mono rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#111315] mb-1">
+                        Purpose / Justification
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={editDraft.purpose}
+                        onChange={(e) =>
+                          setEditDraft((p) => ({ ...p, purpose: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={isUpdating}
+                        onClick={() => setEditingId(null)}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#DCE0E6] bg-white text-[#525866] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isUpdating}
+                        style={{ backgroundColor: accentColor }}
+                        className="px-4 py-1.5 text-xs font-semibold rounded-lg text-white hover:opacity-95 cursor-pointer disabled:opacity-60"
+                      >
+                        {isUpdating ? 'Saving...' : 'Save Requisition Changes'}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {req.ao2Status === 'Endorsed' && (
                   <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -1157,6 +1625,227 @@ export function Ao2MaterialRequisitionView({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* AO-II Add New Material Requisition Modal */}
+      {showAddModal && onCreateRequisition && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1426]/65 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ao2-add-requisition-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isCreating) {
+              setShowAddModal(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={(e) => void handleCreateSubmit(e)}
+            className="w-full max-w-xl bg-white rounded-2xl border border-[#D2DFD7] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="px-6 py-4 bg-[#F7FAF8] border-b border-[#E2E5E9] flex items-start justify-between gap-4">
+              <div>
+                <div
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: accentColor }}
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span>AO-II Material Requisition Entry</span>
+                </div>
+                <h4
+                  id="ao2-add-requisition-title"
+                  className="font-display text-lg font-semibold text-[#111315] mt-0.5"
+                >
+                  Add New Material Requisition
+                </h4>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Add Material Requisition dialog"
+                onClick={() => !isCreating && setShowAddModal(false)}
+                className="p-1.5 rounded-lg text-[#525866] hover:text-[#111315] hover:bg-[#EAEDF1] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto">
+              {addError && (
+                <div
+                  role="alert"
+                  className="bg-[#FEF2F2] rounded-lg border border-[#FECACA] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{addError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-[#111315] mb-1">
+                  Requested By / Assigned Faculty
+                </label>
+                <select
+                  value={addTeacherId}
+                  onChange={(e) => setAddTeacherId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                >
+                  {requesterOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#111315] mb-1">
+                  Material / Equipment Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={addItemName}
+                  onChange={(e) => setAddItemName(e.target.value)}
+                  placeholder="e.g., A4 Bond Paper, Epson Printer Ink, Whiteboard Markers"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={addCategory}
+                    onChange={(e) => setAddCategory(e.target.value as MaterialRequisitionCategory)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                  >
+                    <option value="School Supplies">School Supplies</option>
+                    <option value="Equipment">Equipment</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">
+                    Priority Level
+                  </label>
+                  <select
+                    value={addUrgency}
+                    onChange={(e) => setAddUrgency(e.target.value as RequisitionUrgency)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                  >
+                    <option value="Routine">Routine</option>
+                    <option value="Priority">Priority</option>
+                    <option value="Urgent">Urgent</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">
+                    Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    required
+                    value={addQuantity}
+                    onChange={(e) => setAddQuantity(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315] font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">Unit</label>
+                  <input
+                    type="text"
+                    value={addUnit}
+                    onChange={(e) => setAddUnit(e.target.value)}
+                    placeholder="pcs / reams / boxes"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">
+                    Needed By
+                  </label>
+                  <input
+                    type="date"
+                    value={addNeededBy}
+                    onChange={(e) => setAddNeededBy(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315] font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#111315] mb-1">
+                  Purpose / Justification
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={addPurpose}
+                  onChange={(e) => setAddPurpose(e.target.value)}
+                  placeholder="Describe the classroom, office, or school activity requirement..."
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#E2E5E9]">
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">
+                    Initial AO-II Status
+                  </label>
+                  <select
+                    value={addStatus}
+                    onChange={(e) => setAddStatus(e.target.value as Ao2RequisitionStatus)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                  >
+                    <option value="Pending Review">Pending Review</option>
+                    <option value="Endorsed">Endorse to Principal</option>
+                    <option value="Approved">Approved by AO-II</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#111315] mb-1">
+                    Optional AO-II Note
+                  </label>
+                  <input
+                    type="text"
+                    value={addNote}
+                    onChange={(e) => setAddNote(e.target.value)}
+                    placeholder="Stock or procurement remark..."
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-[#F8F9FA] border-t border-[#E2E5E9] flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isCreating}
+                onClick={() => setShowAddModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-[#525866] hover:text-[#111315] bg-white border border-[#DCE0E6] rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isCreating}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-95 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isCreating ? 'Saving...' : 'Create Material Requisition'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

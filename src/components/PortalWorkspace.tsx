@@ -37,6 +37,7 @@ import {
   CalendarActivityItem,
   DocumentReviewStatus,
   GradeEnrollmentRow,
+  SchoolDivision,
   TEACHER_PORTAL_PROFILES,
   TeacherProfile,
   TeacherSubmittedDocument,
@@ -90,6 +91,11 @@ import {
   AccountNotificationsBar,
   PrincipalDocumentsManager,
 } from './PrincipalDocumentsViews';
+import {
+  printAttachedFileUrl,
+  printPrincipalDocument,
+  printTeacherDocument,
+} from '../utils/printDocument';
 
 export type RoleWorkspace = 'teacher' | 'principal' | 'ao2';
 type TeacherTab =
@@ -116,6 +122,7 @@ type Ao2Tab =
   | 'requisitions'
   | 'leave'
   | 'calendar'
+  | 'activities'
   | 'posts'
   | 'endorsed'
   | 'principalDocs'
@@ -138,9 +145,6 @@ export interface StaffAuthSession {
   fullName?: string;
   token: string;
 }
-
-const DEFAULT_PRINCIPAL_PASSWORD = 'DanlogPrincipal#1975';
-const DEFAULT_AO2_PASSWORD = 'DanlogAO2#1975';
 
 interface PortalWorkspaceProps {
   initialRole?: RoleWorkspace;
@@ -337,6 +341,18 @@ interface PortalWorkspaceProps {
     description: string;
     imageFile?: File | null;
   }) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateActivityPost?: (
+    postId: string,
+    payload: {
+      title: string;
+      category: ActivityPostCategory;
+      dateConducted: string;
+      participants: string;
+      location: string;
+      description: string;
+      imageFile?: File | null;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteActivityPost: (postId: string) => Promise<{ ok: boolean; error?: string }>;
   onCreateHomePost: (payload: {
     title: string;
@@ -350,12 +366,46 @@ interface PortalWorkspaceProps {
   onAo2UpdateDbEnrollmentRow: (payload: {
     year: AcademicYear;
     gradeId: string;
+    gradeLabel?: string;
+    division?: SchoolDivision;
     enrolledStudents: number;
     capacity: number;
     teachers: number;
     sections: number;
     facultyLead: string;
+    curriculumFocus?: string;
   }) => Promise<{ ok: boolean; overview?: DatabaseOverview; error?: string }>;
+  onCreateEnrollmentRow?: (payload: {
+    year: AcademicYear;
+    gradeLabel: string;
+    division: SchoolDivision;
+    enrolledStudents: number;
+    capacity: number;
+    teachers: number;
+    sections: number;
+    facultyLead: string;
+    curriculumFocus: string;
+    assignedTeacherIds?: string[];
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onEditEnrollmentRow?: (
+    year: AcademicYear,
+    gradeId: string,
+    payload: {
+      gradeLabel: string;
+      division: SchoolDivision;
+      enrolledStudents: number;
+      capacity: number;
+      teachers: number;
+      sections: number;
+      facultyLead: string;
+      curriculumFocus: string;
+      assignedTeacherIds?: string[];
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteEnrollmentRow?: (
+    year: AcademicYear,
+    gradeId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onAo2DeleteDbRecord: (
     collection: DatabaseRecordCollection,
     id: string
@@ -375,6 +425,32 @@ interface PortalWorkspaceProps {
     purpose: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   onTeacherDeleteRequisition: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  onAo2CreateRequisition?: (payload: {
+    teacherId?: string;
+    itemName: string;
+    category: MaterialRequisitionCategory;
+    quantity: number;
+    unit: string;
+    urgency: RequisitionUrgency;
+    neededBy?: string;
+    purpose: string;
+    ao2Status?: Ao2RequisitionStatus;
+    ao2Note?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onAo2UpdateRequisition?: (
+    id: string,
+    payload: {
+      teacherId?: string;
+      itemName: string;
+      category: MaterialRequisitionCategory;
+      quantity: number;
+      unit: string;
+      urgency: RequisitionUrgency;
+      neededBy?: string;
+      purpose: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onAo2DeleteRequisition?: (id: string) => Promise<{ ok: boolean; error?: string }>;
   onAo2ReviewRequisition: (
     id: string,
     payload: { ao2Status?: Ao2RequisitionStatus; ao2Note?: string }
@@ -531,17 +607,24 @@ export function PortalWorkspace({
   onAddTeacherNote,
   onSaveStudentDocFeedback,
   onCreateActivityPost,
+  onUpdateActivityPost,
   onDeleteActivityPost,
   onCreateHomePost,
   onDeleteHomePost,
   onAo2FetchDatabase,
   onAo2UpdateDbEnrollmentRow,
+  onCreateEnrollmentRow,
+  onEditEnrollmentRow,
+  onDeleteEnrollmentRow,
   onAo2DeleteDbRecord,
   onAo2RestoreDatabase,
   onResetSystemDefaults,
   onOpenInventoryPage,
   onTeacherCreateRequisition,
   onTeacherDeleteRequisition,
+  onAo2CreateRequisition,
+  onAo2UpdateRequisition,
+  onAo2DeleteRequisition,
   onAo2ReviewRequisition,
   onPrincipalReviewRequisition,
   onSubmitLeaveApplication,
@@ -703,6 +786,7 @@ export function PortalWorkspace({
     >
   >({});
   const [confirmDeleteAdminId, setConfirmDeleteAdminId] = useState<string | null>(null);
+  const [ao2DocScope, setAo2DocScope] = useState<'endorsed' | 'all'>('endorsed');
   const [ao2DocTeacherFilter, setAo2DocTeacherFilter] = useState<string>('ALL');
   const [ao2DocSearch, setAo2DocSearch] = useState('');
   const [selectedAo2DocId, setSelectedAo2DocId] = useState<string | null>(null);
@@ -738,12 +822,44 @@ export function PortalWorkspace({
   const [dbYearFilter, setDbYearFilter] = useState<AcademicYear>(backendConfig.activeAcademicYear);
   const [dbSearch, setDbSearch] = useState('');
   const [dbEditingGradeKey, setDbEditingGradeKey] = useState<string | null>(null);
-  const [dbGradeDraft, setDbGradeDraft] = useState({
+  const [dbGradeDraft, setDbGradeDraft] = useState<{
+    gradeLabel: string;
+    division: SchoolDivision;
+    enrolledStudents: string;
+    capacity: string;
+    teachers: string;
+    sections: string;
+    facultyLead: string;
+    curriculumFocus: string;
+  }>({
+    gradeLabel: '',
+    division: 'Primary (K–3)',
     enrolledStudents: '0',
     capacity: '0',
     teachers: '1',
     sections: '1',
     facultyLead: '',
+    curriculumFocus: '',
+  });
+  const [showDbAddGradeForm, setShowDbAddGradeForm] = useState(false);
+  const [dbNewGradeDraft, setDbNewGradeDraft] = useState<{
+    gradeLabel: string;
+    division: SchoolDivision;
+    enrolledStudents: string;
+    capacity: string;
+    teachers: string;
+    sections: string;
+    facultyLead: string;
+    curriculumFocus: string;
+  }>({
+    gradeLabel: '',
+    division: 'Primary (K–3)',
+    enrolledStudents: '30',
+    capacity: '40',
+    teachers: '1',
+    sections: '1',
+    facultyLead: '',
+    curriculumFocus: '',
   });
   const [dbConfirmDeleteKey, setDbConfirmDeleteKey] = useState<string | null>(null);
   const [dbJsonDraft, setDbJsonDraft] = useState('');
@@ -1133,9 +1249,14 @@ export function PortalWorkspace({
     teacherAccounts,
   ]);
 
+  const ao2DocsBaseList = useMemo(
+    () => (ao2DocScope === 'all' ? uploadedDocuments : ao2EndorsedDocs),
+    [ao2DocScope, uploadedDocuments, ao2EndorsedDocs]
+  );
+
   const ao2FilteredEndorsedDocs = useMemo(() => {
     const q = ao2DocSearch.trim().toLowerCase();
-    return ao2EndorsedDocs.filter((doc) => {
+    return ao2DocsBaseList.filter((doc) => {
       const matchesTeacher =
         ao2DocTeacherFilter === 'ALL' || doc.teacherId === ao2DocTeacherFilter;
       const teacherName =
@@ -1153,7 +1274,7 @@ export function PortalWorkspace({
         teacherName.includes(q);
       return matchesTeacher && matchesQuery;
     });
-  }, [ao2EndorsedDocs, ao2DocTeacherFilter, ao2DocSearch, mergedTeacherProfiles, staffRecords]);
+  }, [ao2DocsBaseList, ao2DocTeacherFilter, ao2DocSearch, mergedTeacherProfiles, staffRecords]);
 
   const inspectedAo2Doc = useMemo(
     () =>
@@ -1163,132 +1284,94 @@ export function PortalWorkspace({
     [ao2FilteredEndorsedDocs, selectedAo2DocId]
   );
 
-  const handlePrintEndorsedDocument = (doc: UploadedCourseDocument) => {
-    if (!ao2Session) return;
+  const resolveActivePrintContext = () => {
+    if (roleWorkspace === 'ao2' && ao2Session) {
+      return {
+        authParam: `ao2Token=${encodeURIComponent(ao2Session.token)}`,
+        printerName: ao2DisplayName,
+        printerUsername: ao2Session.username,
+      };
+    }
+    if (roleWorkspace === 'principal' && principalSession) {
+      return {
+        authParam: `principalToken=${encodeURIComponent(principalSession.token)}`,
+        printerName: principalDisplayName,
+        printerUsername: principalSession.username,
+      };
+    }
+    if (roleWorkspace === 'teacher' && teacherSession) {
+      return {
+        authParam: `teacherToken=${encodeURIComponent(teacherSession.token)}`,
+        printerName: activeTeacher?.name ?? teacherSession.username,
+        printerUsername: teacherSession.username,
+      };
+    }
+    if (ao2Session) {
+      return {
+        authParam: `ao2Token=${encodeURIComponent(ao2Session.token)}`,
+        printerName: ao2DisplayName,
+        printerUsername: ao2Session.username,
+      };
+    }
+    if (principalSession) {
+      return {
+        authParam: `principalToken=${encodeURIComponent(principalSession.token)}`,
+        printerName: principalDisplayName,
+        printerUsername: principalSession.username,
+      };
+    }
+    if (teacherSession) {
+      return {
+        authParam: `teacherToken=${encodeURIComponent(teacherSession.token)}`,
+        printerName: activeTeacher?.name ?? teacherSession.username,
+        printerUsername: teacherSession.username,
+      };
+    }
+    return {
+      authParam: '',
+      printerName: 'Danlog Staff Portal',
+      printerUsername: 'staff',
+    };
+  };
+
+  const handlePrintTeacherDoc = (doc: UploadedCourseDocument) => {
+    const { authParam, printerName, printerUsername } = resolveActivePrintContext();
     const author = mergedTeacherProfiles.find((t) => t.id === doc.teacherId);
-    const escapeHtml = (value: string) =>
-      value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-
-    const ext = doc.fileName.toLowerCase().split('.').pop();
-    const isImage = ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'webp';
-    const fileUrl = `/api/documents/${encodeURIComponent(
-      doc.id
-    )}/file?ao2Token=${encodeURIComponent(ao2Session.token)}`;
-
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    document.body.appendChild(iframe);
-
-    const printableHtml = `<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <title>${escapeHtml(doc.title)} — Danlog Elementary School</title>
-    <style>
-      body { font-family: Arial, Helvetica, sans-serif; color: #111315; margin: 36px; line-height: 1.5; }
-      .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #15803D; padding-bottom: 14px; margin-bottom: 20px; }
-      .school { font-size: 16px; font-weight: 700; margin: 0 0 4px 0; }
-      .sub { font-size: 11px; color: #525866; margin: 0; }
-      .stamp { border: 2px solid #047857; color: #047857; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
-      h1 { font-size: 20px; margin: 0 0 8px 0; }
-      .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; background: #F8F9FA; border: 1px solid #DCE0E6; padding: 12px 14px; border-radius: 8px; font-size: 12px; margin-bottom: 18px; }
-      .remark { background: #ECFDF5; border: 1px solid #A7F3D0; padding: 10px 14px; border-radius: 8px; font-size: 12px; margin-bottom: 18px; }
-      .content-box { border: 1px solid #DCE0E6; padding: 16px; border-radius: 8px; white-space: pre-wrap; font-size: 12.5px; line-height: 1.6; }
-      .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; margin-top: 38px; font-size: 12px; }
-      .sig-line { border-top: 1px solid #111315; padding-top: 6px; }
-      @media print { body { margin: 20px; } }
-    </style>
-  </head>
-  <body>
-    <div class="header">
-      <div>
-        <p class="school">${escapeHtml(frontendConfig.schoolName)}</p>
-        <p class="sub">${escapeHtml(frontendConfig.campusAddress)} · Est. 1975</p>
-      </div>
-      <div class="stamp">Endorsed/Principal</div>
-    </div>
-    <h1>${escapeHtml(doc.title)}</h1>
-    <div class="meta">
-      <div><strong>Submitted By:</strong> ${escapeHtml(author?.name ?? 'Faculty Member')}</div>
-      <div><strong>Category:</strong> ${escapeHtml(doc.category)}</div>
-      <div><strong>Grade / Section:</strong> ${escapeHtml(doc.targetCourse)}</div>
-      <div><strong>Uploaded File:</strong> ${escapeHtml(doc.fileName)} (${escapeHtml(doc.fileSizeLabel)})</div>
-      <div><strong>Submitted:</strong> ${escapeHtml(doc.uploadedAt)}</div>
-      <div><strong>Endorsed At:</strong> ${escapeHtml(doc.endorsedAt ?? 'Upon Principal Approval')}</div>
-    </div>
-    ${
-      doc.principalNote
-        ? `<div class="remark"><strong>Principal Approval Remark:</strong> ${escapeHtml(doc.principalNote)}</div>`
-        : ''
-    }
-    <div class="content-box">${
-      doc.documentContent
-        ? escapeHtml(doc.documentContent)
-        : escapeHtml(doc.notes || 'Attached school document verified for AO-II records.')
-    }</div>
-    ${
-      isImage
-        ? `<div style="margin-top:16px;text-align:center;"><img src="${fileUrl}" style="max-width:100%;max-height:420px;border:1px solid #DCE0E6;" /></div>`
-        : ''
-    }
-    <div class="sig-grid">
-      <div>
-        <div class="sig-line"><strong>${escapeHtml(doc.endorsedBy ?? principalDisplayName)}</strong><br/>${escapeHtml(principalRoleTitle)} · Endorsed/Principal</div>
-      </div>
-      <div>
-        <div class="sig-line"><strong>${escapeHtml(ao2DisplayName)}</strong><br/>Recorded &amp; Printed by @${escapeHtml(ao2Session.username)}</div>
-      </div>
-    </div>
-  </body>
-</html>`;
-
-    const docRef = iframe.contentWindow?.document;
-    if (!docRef) return;
-    docRef.open();
-    docRef.write(printableHtml);
-    docRef.close();
-
-    window.setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      window.setTimeout(() => {
-        iframe.remove();
-      }, 1500);
-    }, 350);
+    const staffAuthor = staffRecords.find((s) => s.id === doc.teacherId);
+    printTeacherDocument({
+      doc,
+      schoolName: frontendConfig.schoolName,
+      campusAddress: frontendConfig.campusAddress,
+      authorName: author?.name ?? staffAuthor?.fullName ?? 'Faculty Member',
+      principalDisplayName,
+      principalRoleTitle,
+      ao2DisplayName: printerName,
+      ao2Username: printerUsername,
+      authQueryParam: authParam,
+      isEndorsed: isDocEndorsedToAo2(doc),
+    });
   };
 
   const handlePrintAttachedFile = (doc: UploadedCourseDocument) => {
-    if (!ao2Session) return;
-    const fileUrl = `/api/documents/${encodeURIComponent(
-      doc.id
-    )}/file?ao2Token=${encodeURIComponent(ao2Session.token)}`;
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.src = fileUrl;
-    iframe.onload = () => {
-      window.setTimeout(() => {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-        window.setTimeout(() => {
-          iframe.remove();
-        }, 2000);
-      }, 300);
-    };
-    document.body.appendChild(iframe);
+    const { authParam } = resolveActivePrintContext();
+    if (!authParam) {
+      handlePrintTeacherDoc(doc);
+      return;
+    }
+    const fileUrl = `/api/documents/${encodeURIComponent(doc.id)}/file?${authParam}`;
+    void printAttachedFileUrl(fileUrl, () => handlePrintTeacherDoc(doc), doc.fileName);
+  };
+
+  const handlePrintPrincipalDoc = (doc: PrincipalDocument) => {
+    const { authParam, printerName, printerUsername } = resolveActivePrintContext();
+    printPrincipalDocument({
+      doc,
+      schoolName: frontendConfig.schoolName,
+      campusAddress: frontendConfig.campusAddress,
+      ao2DisplayName: printerName,
+      ao2Username: printerUsername,
+      authQueryParam: authParam,
+    });
   };
 
   const handlePrincipalReviewAction = async (
@@ -1705,7 +1788,7 @@ export function PortalWorkspace({
                           setTeacherUsernameInput(e.target.value);
                           setTeacherLoginError('');
                         }}
-                        placeholder="e.g., m.mendoza"
+                        placeholder="e.g., g.logia"
                         className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-[#DCE0E6] bg-white text-[#111315]"
                       />
                     </div>
@@ -2372,10 +2455,20 @@ export function PortalWorkspace({
                                   )}
                                 </div>
 
-                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#525866] bg-[#F8FAFC] border border-[#E2E5E9] px-2.5 py-1 rounded-md shrink-0">
-                                  <Lock className="w-3 h-3 text-[#047857]" />
-                                  <span>Saved in DB</span>
-                                </span>
+                                <div className="flex flex-col items-end gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePrintTeacherDoc(doc)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] px-2.5 py-1 rounded-md cursor-pointer"
+                                  >
+                                    <Printer className="w-3 h-3" />
+                                    <span>Print</span>
+                                  </button>
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#525866] bg-[#F8FAFC] border border-[#E2E5E9] px-2.5 py-1 rounded-md">
+                                    <Lock className="w-3 h-3 text-[#047857]" />
+                                    <span>Saved in DB</span>
+                                  </span>
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -2573,6 +2666,7 @@ export function PortalWorkspace({
                       authQueryParam={`teacherToken=${encodeURIComponent(teacherSession?.token ?? '')}`}
                       selectedDocId={selectedPrincipalIssuedDocId}
                       onSelectDocId={setSelectedPrincipalIssuedDocId}
+                      onPrintDocument={handlePrintPrincipalDoc}
                     />
                   )}
 
@@ -2697,8 +2791,8 @@ export function PortalWorkspace({
         {roleWorkspace === 'principal' && (
           <div className="space-y-6">
             {!principalSession ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                <div className="lg:col-span-6 bg-[#F8F9FA] rounded-2xl border border-[#E2E5E9] p-8 space-y-6">
+              <div className="max-w-lg mx-auto">
+                <div className="bg-[#F8F9FA] rounded-2xl border border-[#E2E5E9] p-8 space-y-6">
                   <div className="space-y-1.5">
                     <div
                       className="inline-flex items-center gap-1.5 text-xs font-semibold"
@@ -2798,63 +2892,6 @@ export function PortalWorkspace({
                         : 'Sign In to Principal Dashboard'}
                     </button>
                   </form>
-                </div>
-
-                <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E2E5E9] p-8 space-y-5">
-                  <div className="space-y-1">
-                    <div className="text-xs font-semibold text-[#525866]">
-                      Principal Credential Reference
-                    </div>
-                    <h4 className="font-display text-xl font-semibold text-[#111315]">
-                      {principalAccount
-                        ? `${principalDisplayName} — ${principalRoleTitle}`
-                        : 'No Principal Account Assigned'}
-                    </h4>
-                    <p className="text-xs text-[#525866]">
-                      {principalAccount
-                        ? 'Privileged oversight access across all teacher-submitted files, endorsements, and curriculum follow-ups.'
-                        : 'The previous placeholder Principal account was removed. An AO-II Administrator can add a School Principal account from AO-II Admin Console → Staff & Portal Accounts.'}
-                    </p>
-                  </div>
-
-                  {principalAccount ? (
-                    <div className="p-4 rounded-xl border border-[#E2E5E9] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1 text-xs font-mono">
-                        <div className="text-[#111315]">
-                          Username: <strong>{principalAccount.username}</strong>
-                        </div>
-                        <div className="text-[#525866]">
-                          Password:{' '}
-                          {!principalAccount.hasCustomPassword ? (
-                            <strong className="text-[#111315]">{DEFAULT_PRINCIPAL_PASSWORD}</strong>
-                          ) : (
-                            <span className="italic">Custom password set</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPrincipalUsernameInput(principalAccount.username);
-                          if (!principalAccount.hasCustomPassword) {
-                            setPrincipalPasswordInput(DEFAULT_PRINCIPAL_PASSWORD);
-                          } else {
-                            setPrincipalPasswordInput('');
-                          }
-                          setPrincipalLoginError('');
-                        }}
-                        style={{ color: frontendConfig.accentColor }}
-                        className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg cursor-pointer shrink-0 self-start sm:self-center"
-                      >
-                        {!principalAccount.hasCustomPassword ? 'Fill Credentials' : 'Fill Username'}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="p-4 rounded-xl border border-[#E2E5E9] bg-[#F8F9FA] text-xs text-[#525866]">
-                      Principal portal login is currently inactive until a Principal account is added by AO-II.
-                    </div>
-                  )}
                 </div>
               </div>
             ) : (
@@ -3068,6 +3105,7 @@ export function PortalWorkspace({
                       selectedDocId={selectedPrincipalIssuedDocId}
                       onSelectDocId={setSelectedPrincipalIssuedDocId}
                       onUploadPrincipalDocument={onUploadPrincipalDocument}
+                      onPrintDocument={handlePrintPrincipalDoc}
                     />
                   </div>
                 ) : principalTab === 'requisitions' ? (
@@ -3312,62 +3350,79 @@ export function PortalWorkspace({
                           );
                           const isSelected = inspectedPrincipalDoc?.id === doc.id;
                           return (
-                            <button
+                            <div
                               key={doc.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedPrincipalDocId(doc.id);
-                                setPrincipalReviewFeedback(null);
-                              }}
-                              className={`w-full text-left p-4 transition-colors cursor-pointer flex flex-col gap-1.5 ${
+                              className={`p-4 transition-colors flex flex-col gap-2 ${
                                 isSelected ? 'bg-[#EFF6FF]' : 'hover:bg-[#F8F9FA]'
                               }`}
                             >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-[11px] text-[#525866]">
-                                  <span className="font-semibold text-[#111315]">
-                                    {teacher?.name ?? 'Faculty Member'}
-                                  </span>{' '}
-                                  · {doc.category}
-                                </span>
-                                <span
-                                  className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded ${
-                                    doc.principalReviewStatus === 'Approved' ||
-                                    doc.principalReviewStatus === 'Endorsed/Principal'
-                                      ? 'bg-[#ECFDF5] text-[#047857]'
-                                      : doc.principalReviewStatus === 'Needs Revision'
-                                      ? 'bg-[#FEF3C7] text-[#B45309]'
-                                      : 'bg-[#EFF6FF] text-[#1E3A8A]'
-                                  }`}
-                                >
-                                  {(doc.principalReviewStatus === 'Approved' ||
-                                    doc.principalReviewStatus === 'Endorsed/Principal') && (
-                                    <CheckCircle2 className="w-3 h-3" />
-                                  )}
-                                  {doc.principalReviewStatus === 'Needs Revision' && (
-                                    <RotateCcw className="w-3 h-3" />
-                                  )}
-                                  {doc.principalReviewStatus === 'Pending Review' && (
-                                    <Clock className="w-3 h-3" />
-                                  )}
-                                  <span>
-                                    {doc.principalReviewStatus === 'Endorsed/Principal'
-                                      ? 'Approved'
-                                      : doc.principalReviewStatus}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPrincipalDocId(doc.id);
+                                  setPrincipalReviewFeedback(null);
+                                }}
+                                className="w-full text-left cursor-pointer flex flex-col gap-1.5"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] text-[#525866]">
+                                    <span className="font-semibold text-[#111315]">
+                                      {teacher?.name ?? 'Faculty Member'}
+                                    </span>{' '}
+                                    · {doc.category}
                                   </span>
-                                </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded ${
+                                      doc.principalReviewStatus === 'Approved' ||
+                                      doc.principalReviewStatus === 'Endorsed/Principal'
+                                        ? 'bg-[#ECFDF5] text-[#047857]'
+                                        : doc.principalReviewStatus === 'Needs Revision'
+                                        ? 'bg-[#FEF3C7] text-[#B45309]'
+                                        : 'bg-[#EFF6FF] text-[#1E3A8A]'
+                                    }`}
+                                  >
+                                    {(doc.principalReviewStatus === 'Approved' ||
+                                      doc.principalReviewStatus === 'Endorsed/Principal') && (
+                                      <CheckCircle2 className="w-3 h-3" />
+                                    )}
+                                    {doc.principalReviewStatus === 'Needs Revision' && (
+                                      <RotateCcw className="w-3 h-3" />
+                                    )}
+                                    {doc.principalReviewStatus === 'Pending Review' && (
+                                      <Clock className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {doc.principalReviewStatus === 'Endorsed/Principal'
+                                        ? 'Approved'
+                                        : doc.principalReviewStatus}
+                                    </span>
+                                  </span>
+                                </div>
+                                <div className="text-sm font-semibold text-[#111315]">{doc.title}</div>
+                                <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
+                                  <span className="font-mono truncate">
+                                    {doc.fileName} ({doc.fileSizeLabel})
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 font-semibold text-[#111315] shrink-0">
+                                    <Eye className="w-3 h-3" />
+                                    <span>View</span>
+                                  </span>
+                                </div>
+                              </button>
+                              <div className="flex justify-end pt-1 border-t border-[#E2E5E9]/70">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedPrincipalDocId(doc.id);
+                                    handlePrintTeacherDoc(doc);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
+                                >
+                                  <Printer className="w-3 h-3" />
+                                  <span>Print</span>
+                                </button>
                               </div>
-                              <div className="text-sm font-semibold text-[#111315]">{doc.title}</div>
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
-                                <span className="font-mono truncate">
-                                  {doc.fileName} ({doc.fileSizeLabel})
-                                </span>
-                                <span className="inline-flex items-center gap-1 font-semibold text-[#111315] shrink-0">
-                                  <Eye className="w-3 h-3" />
-                                  <span>View</span>
-                                </span>
-                              </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -3466,7 +3521,15 @@ export function PortalWorkspace({
                                       </button>
                                     </div>
 
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePrintTeacherDoc(inspectedPrincipalDoc)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
+                                      >
+                                        <Printer className="w-3 h-3" />
+                                        <span>Print</span>
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() => setPrincipalModalOpen(true)}
@@ -3760,17 +3823,53 @@ export function PortalWorkspace({
                             className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA]"
                           />
                           <div className="flex flex-wrap items-center justify-between gap-3">
-                            <a
-                              href={`/api/documents/${encodeURIComponent(
-                                inspectedPrincipalDoc.id
-                              )}/file?principalToken=${encodeURIComponent(
-                                principalSession.token
-                              )}&download=1`}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#111315] bg-[#F8F9FA] hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Download Original File</span>
-                            </a>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={`/api/documents/${encodeURIComponent(
+                                  inspectedPrincipalDoc.id
+                                )}/file?principalToken=${encodeURIComponent(
+                                  principalSession.token
+                                )}&download=1`}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#111315] bg-[#F8F9FA] hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Download Original File</span>
+                              </a>
+                              {(() => {
+                                const pmExt = inspectedPrincipalDoc.fileName
+                                  .toLowerCase()
+                                  .split('.')
+                                  .pop();
+                                const pmCanPrintAttached =
+                                  pmExt === 'pdf' ||
+                                  pmExt === 'txt' ||
+                                  pmExt === 'csv' ||
+                                  pmExt === 'md' ||
+                                  pmExt === 'png' ||
+                                  pmExt === 'jpg' ||
+                                  pmExt === 'jpeg' ||
+                                  pmExt === 'webp';
+                                return pmCanPrintAttached ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePrintAttachedFile(inspectedPrincipalDoc)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#111315] bg-[#F8F9FA] hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg cursor-pointer"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    <span>Print Attached {pmExt?.toUpperCase()}</span>
+                                  </button>
+                                ) : null;
+                              })()}
+                              <button
+                                type="button"
+                                onClick={() => handlePrintTeacherDoc(inspectedPrincipalDoc)}
+                                style={{ backgroundColor: frontendConfig.accentColor }}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer hover:opacity-95"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Print Document</span>
+                              </button>
+                            </div>
                             <div className="flex flex-wrap items-center gap-2.5">
                               <button
                                 type="button"
@@ -3819,8 +3918,8 @@ export function PortalWorkspace({
         {roleWorkspace === 'ao2' && (
           <div className="space-y-6">
             {!ao2Session ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                <div className="lg:col-span-6 bg-[#F8F9FA] rounded-2xl border border-[#E2E5E9] p-8 space-y-6">
+              <div className="max-w-lg mx-auto">
+                <div className="bg-[#F8F9FA] rounded-2xl border border-[#E2E5E9] p-8 space-y-6">
                   <div className="space-y-1.5">
                     <div
                       className="inline-flex items-center gap-1.5 text-xs font-semibold"
@@ -3915,85 +4014,6 @@ export function PortalWorkspace({
                       {isAo2SigningIn ? 'Verifying AO-II Credentials...' : 'Sign In to AO-II Console'}
                     </button>
                   </form>
-                </div>
-
-                <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E2E5E9] p-8 space-y-5">
-                  <div className="space-y-1">
-                    <div className="text-xs font-semibold text-[#525866]">
-                      AO-II Administrator Credential Reference
-                    </div>
-                    <h4 className="font-display text-xl font-semibold text-[#111315]">
-                      {primaryAo2Account?.fullName ?? 'AO-II Administrator'}
-                    </h4>
-                    <p className="text-xs text-[#525866]">
-                      {primaryAo2Account?.title ?? 'Administrative Officer II (AO-II)'} · Full
-                      authority over public site front-end appearance, back-end limits, enrollment
-                      capacities, and all portal accounts.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {ao2AdminAccountsList.map((adm) => {
-                      const isPrimary =
-                        adm.accountId === primaryAo2Account?.accountId || Boolean(adm.isPrimary);
-                      return (
-                        <div
-                          key={adm.accountId}
-                          className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                            isPrimary
-                              ? 'border-[#BBF7D0] bg-[#F4FBF6]'
-                              : 'border-[#E2E5E9] bg-[#F8F9FA]'
-                          }`}
-                        >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-[#111315]">
-                                {adm.fullName}
-                              </span>
-                              {isPrimary && (
-                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#DCFCE7] text-[#166534] rounded-md">
-                                  Primary Sign-In Administrator
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-[#525866]">{adm.title}</div>
-                            <div className="space-y-0.5 text-xs font-mono pt-0.5">
-                              <div className="text-[#111315]">
-                                Username: <strong>{adm.username}</strong>
-                              </div>
-                              <div className="text-[#525866]">
-                                Password:{' '}
-                                {!adm.hasCustomPassword ? (
-                                  <strong className="text-[#111315]">
-                                    {DEFAULT_AO2_PASSWORD}
-                                  </strong>
-                                ) : (
-                                  <span className="italic">Custom password set</span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAo2UsernameInput(adm.username);
-                              if (!adm.hasCustomPassword) {
-                                setAo2PasswordInput(DEFAULT_AO2_PASSWORD);
-                              } else {
-                                setAo2PasswordInput('');
-                              }
-                              setAo2LoginError('');
-                            }}
-                            style={{ color: frontendConfig.accentColor }}
-                            className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg cursor-pointer shrink-0 self-start sm:self-center whitespace-nowrap"
-                          >
-                            {!adm.hasCustomPassword ? 'Fill Credentials' : 'Fill Username'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
                 </div>
               </div>
             ) : (
@@ -4155,10 +4175,17 @@ export function PortalWorkspace({
                       id: 'calendar' as Ao2Tab,
                       label: `Calendar (${calendarActivities.length})`,
                     },
-                    { id: 'posts' as Ao2Tab, label: 'Website Posts' },
+                    {
+                      id: 'activities' as Ao2Tab,
+                      label: `Student Life (${activityPosts.length})`,
+                    },
+                    {
+                      id: 'posts' as Ao2Tab,
+                      label: `Website Posts (${homePosts.length})`,
+                    },
                     {
                       id: 'endorsed' as Ao2Tab,
-                      label: `Endorsed Docs (${ao2EndorsedDocs.length})`,
+                      label: `School Docs (${ao2EndorsedDocs.length}/${uploadedDocuments.length})`,
                     },
                     {
                       id: 'principalDocs' as Ao2Tab,
@@ -4265,11 +4292,19 @@ export function PortalWorkspace({
                     />
                   )}
 
-                  {/* AO-II TAB: MATERIAL REQUISITIONS REVIEW */}
+                  {/* AO-II TAB: MATERIAL REQUISITIONS REVIEW & CRUD */}
                   {ao2Tab === 'requisitions' && (
                     <Ao2MaterialRequisitionView
                       accentColor={frontendConfig.accentColor}
                       requisitions={materialRequisitions}
+                      staffRecords={staffRecords}
+                      ao2ActorId={
+                        ao2Session.accountId ?? primaryAo2Account?.accountId ?? 'staff-danlog-gabrito'
+                      }
+                      ao2ActorName={ao2DisplayName}
+                      onCreateRequisition={onAo2CreateRequisition}
+                      onUpdateRequisition={onAo2UpdateRequisition}
+                      onDeleteRequisition={onAo2DeleteRequisition}
                       onReviewRequisition={onAo2ReviewRequisition}
                     />
                   )}
@@ -4330,9 +4365,11 @@ export function PortalWorkspace({
                     />
                   )}
 
-                  {/* AO-II TAB: WEBSITE POSTS & STUDENT ACTIVITIES */}
-                  {ao2Tab === 'posts' && (
+                  {/* AO-II TAB: STUDENT LIFE & ACTIVITIES CONDUCTED OR WEBSITE POSTS */}
+                  {(ao2Tab === 'activities' || ao2Tab === 'posts') && (
                     <PortalPostPublisher
+                      key={ao2Tab}
+                      initialTargetFeed={ao2Tab === 'activities' ? 'activity' : 'home'}
                       accentColor={frontendConfig.accentColor}
                       actorName={ao2DisplayName}
                       actorRole="AO-II"
@@ -4344,6 +4381,7 @@ export function PortalWorkspace({
                       onCreateHomePost={onCreateHomePost}
                       onDeleteHomePost={onDeleteHomePost}
                       onCreateActivityPost={onCreateActivityPost}
+                      onUpdateActivityPost={onUpdateActivityPost}
                       onDeleteActivityPost={onDeleteActivityPost}
                     />
                   )}
@@ -4360,6 +4398,7 @@ export function PortalWorkspace({
                       selectedDocId={selectedPrincipalIssuedDocId}
                       onSelectDocId={setSelectedPrincipalIssuedDocId}
                       onDeletePrincipalDocument={onAo2DeletePrincipalDocument}
+                      onPrintDocument={handlePrintPrincipalDoc}
                     />
                   )}
 
@@ -4436,7 +4475,7 @@ export function PortalWorkspace({
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handlePrintEndorsedDocument(doc)}
+                                        onClick={() => handlePrintTeacherDoc(doc)}
                                         style={{ backgroundColor: frontendConfig.accentColor }}
                                         className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white rounded-lg cursor-pointer hover:opacity-95"
                                       >
@@ -5006,30 +5045,54 @@ export function PortalWorkspace({
                     </div>
                   )}
 
-                  {/* AO-II TAB 3: PRINCIPAL-ENDORSED DOCUMENTS (VIEW & PRINT) */}
+                  {/* AO-II TAB 3: SCHOOL DOCUMENTS ARCHIVE (ENDORSED & ALL TEACHER SUBMISSIONS — VIEW & PRINT) */}
                   {ao2Tab === 'endorsed' && (
                     <div className="space-y-6">
-                      <div className="bg-white rounded-xl border border-[#E2E5E9] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="bg-white rounded-xl border border-[#E2E5E9] p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                         <div className="space-y-1">
                           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#047857]">
                             <Award className="w-4 h-4" />
-                            <span>Endorsed/Principal Document Archive</span>
+                            <span>AO-II School Document Archive &amp; Print Center</span>
                           </div>
                           <p className="text-xs text-[#525866]">
-                            Documents approved or endorsed by the School Principal automatically
-                            appear here as <strong>Endorsed/Principal</strong> for AO-II records,
-                            viewing, and printing.
+                            View, download, and print Principal-endorsed records as well as all
+                            faculty-submitted school documents.
                           </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3">
+                          <div className="inline-flex items-center p-0.5 rounded-lg border border-[#DCE0E6] bg-[#F8F9FA]">
+                            <button
+                              type="button"
+                              onClick={() => setAo2DocScope('endorsed')}
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+                                ao2DocScope === 'endorsed'
+                                  ? 'bg-[#047857] text-white shadow-xs'
+                                  : 'text-[#525866] hover:text-[#111315]'
+                              }`}
+                            >
+                              Endorsed/Principal ({ao2EndorsedDocs.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAo2DocScope('all')}
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+                                ao2DocScope === 'all'
+                                  ? 'bg-[#0B291E] text-white shadow-xs'
+                                  : 'text-[#525866] hover:text-[#111315]'
+                              }`}
+                            >
+                              All Documents ({uploadedDocuments.length})
+                            </button>
+                          </div>
+
                           <select
                             value={ao2DocTeacherFilter}
                             onChange={(e) => setAo2DocTeacherFilter(e.target.value)}
-                            aria-label="Filter endorsed documents by teacher"
+                            aria-label="Filter documents by teacher"
                             className="px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] text-[#111315]"
                           >
-                            <option value="ALL">All Teachers ({ao2EndorsedDocs.length})</option>
+                            <option value="ALL">All Teachers ({ao2DocsBaseList.length})</option>
                             {mergedTeacherProfiles.map((t) => (
                               <option key={t.id} value={t.id}>
                                 {t.name}
@@ -5043,7 +5106,7 @@ export function PortalWorkspace({
                               type="search"
                               value={ao2DocSearch}
                               onChange={(e) => setAo2DocSearch(e.target.value)}
-                              placeholder="Search endorsed docs..."
+                              placeholder="Search school docs..."
                               className="w-full sm:w-56 pl-9 pr-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA]"
                             />
                           </div>
@@ -5051,15 +5114,33 @@ export function PortalWorkspace({
                       </div>
 
                       {ao2FilteredEndorsedDocs.length === 0 ? (
-                        <div className="bg-white rounded-xl border border-[#E2E5E9] p-10 text-center space-y-2">
+                        <div className="bg-white rounded-xl border border-[#E2E5E9] p-10 text-center space-y-3">
                           <p className="text-sm font-medium text-[#111315]">
-                            No endorsed documents match your current filter.
+                            No {ao2DocScope === 'endorsed' ? 'endorsed ' : ''}documents match your
+                            current filter.
                           </p>
                           <p className="text-xs text-[#525866]">
-                            Once {principalDisplayName} approves a teacher submission in the
-                            Principal&apos;s Office portal, it will appear here automatically as{' '}
-                            <strong>Endorsed/Principal</strong>.
+                            {ao2DocScope === 'endorsed'
+                              ? `Switch to "All Documents" above to print un-endorsed submissions, or wait for ${principalDisplayName} to approve them.`
+                              : 'Faculty members can upload documents from the Teacher Portal.'}
                           </p>
+                          {ao2DocScope === 'endorsed' && uploadedDocuments.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAo2DocScope('all');
+                                setAo2DocTeacherFilter('ALL');
+                                setAo2DocSearch('');
+                              }}
+                              style={{ backgroundColor: frontendConfig.accentColor }}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer hover:opacity-95"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>
+                                View &amp; Print All {uploadedDocuments.length} Submitted Documents
+                              </span>
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -5068,41 +5149,67 @@ export function PortalWorkspace({
                               const teacher = mergedTeacherProfiles.find(
                                 (t) => t.id === doc.teacherId
                               );
+                              const staffAuthor = staffRecords.find((s) => s.id === doc.teacherId);
                               const isSelected = inspectedAo2Doc?.id === doc.id;
+                              const isEndorsed = isDocEndorsedToAo2(doc);
                               return (
-                                <button
+                                <div
                                   key={doc.id}
-                                  type="button"
-                                  onClick={() => setSelectedAo2DocId(doc.id)}
-                                  className={`w-full text-left p-4 transition-colors cursor-pointer flex flex-col gap-1.5 ${
+                                  className={`p-4 transition-colors flex flex-col gap-2 ${
                                     isSelected ? 'bg-[#ECFDF5]' : 'hover:bg-[#F8F9FA]'
                                   }`}
                                 >
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-[11px] text-[#525866]">
-                                      <span className="font-semibold text-[#111315]">
-                                        {teacher?.name ?? 'Faculty Member'}
-                                      </span>{' '}
-                                      · {doc.category}
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-[#D1FAE5] text-[#065F46]">
-                                      <Award className="w-3 h-3" />
-                                      <span>Endorsed/Principal</span>
-                                    </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedAo2DocId(doc.id)}
+                                    className="w-full text-left cursor-pointer flex flex-col gap-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-[11px] text-[#525866]">
+                                        <span className="font-semibold text-[#111315]">
+                                          {teacher?.name ?? staffAuthor?.fullName ?? 'Faculty Member'}
+                                        </span>{' '}
+                                        · {doc.category}
+                                      </span>
+                                      {isEndorsed ? (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-[#D1FAE5] text-[#065F46]">
+                                          <Award className="w-3 h-3" />
+                                          <span>Endorsed/Principal</span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569]">
+                                          <Clock className="w-3 h-3" />
+                                          <span>{doc.principalReviewStatus}</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-sm font-semibold text-[#111315]">
+                                      {doc.title}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
+                                      <span className="font-mono truncate">
+                                        {doc.fileName} · {doc.endorsedAt ?? doc.uploadedAt}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 font-semibold text-[#047857] shrink-0">
+                                        <Eye className="w-3 h-3" />
+                                        <span>Inspect</span>
+                                      </span>
+                                    </div>
+                                  </button>
+                                  <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#E2E5E9]/70">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedAo2DocId(doc.id);
+                                        handlePrintTeacherDoc(doc);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
+                                    >
+                                      <Printer className="w-3 h-3" />
+                                      <span>Print</span>
+                                    </button>
                                   </div>
-                                  <div className="text-sm font-semibold text-[#111315]">
-                                    {doc.title}
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#525866]">
-                                    <span className="font-mono truncate">
-                                      {doc.fileName} · {doc.endorsedAt ?? doc.uploadedAt}
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 font-semibold text-[#047857] shrink-0">
-                                      <Eye className="w-3 h-3" />
-                                      <span>View &amp; Print</span>
-                                    </span>
-                                  </div>
-                                </button>
+                                </div>
                               );
                             })}
                           </div>
@@ -5113,6 +5220,12 @@ export function PortalWorkspace({
                                 const author = mergedTeacherProfiles.find(
                                   (t) => t.id === inspectedAo2Doc.teacherId
                                 );
+                                const staffAuthor = staffRecords.find(
+                                  (s) => s.id === inspectedAo2Doc.teacherId
+                                );
+                                const authorName =
+                                  author?.name ?? staffAuthor?.fullName ?? 'Faculty Member';
+                                const isEndorsed = isDocEndorsedToAo2(inspectedAo2Doc);
                                 const fileExt = inspectedAo2Doc.fileName
                                   .toLowerCase()
                                   .split('.')
@@ -5138,8 +5251,10 @@ export function PortalWorkspace({
                                       <div className="space-y-1">
                                         <div className="text-xs text-[#525866]">
                                           {inspectedAo2Doc.category} ·{' '}
-                                          {inspectedAo2Doc.targetCourse} · Endorsed{' '}
-                                          {inspectedAo2Doc.endorsedAt ?? inspectedAo2Doc.uploadedAt}
+                                          {inspectedAo2Doc.targetCourse} ·{' '}
+                                          {isEndorsed
+                                            ? `Endorsed ${inspectedAo2Doc.endorsedAt ?? inspectedAo2Doc.uploadedAt}`
+                                            : `Uploaded ${inspectedAo2Doc.uploadedAt}`}
                                         </div>
                                         <h4 className="font-display text-xl font-semibold text-[#111315]">
                                           {inspectedAo2Doc.title}
@@ -5147,20 +5262,32 @@ export function PortalWorkspace({
                                         <p className="text-xs text-[#525866]">
                                           Author:{' '}
                                           <span className="font-semibold text-[#111315]">
-                                            {author?.name ?? 'Faculty Member'}
-                                          </span>{' '}
-                                          · Certified by{' '}
-                                          <span className="font-semibold text-[#111315]">
-                                            {inspectedAo2Doc.endorsedBy ??
-                                              `${principalDisplayName} (${principalRoleTitle})`}
+                                            {authorName}
                                           </span>
+                                          {isEndorsed && (
+                                            <>
+                                              {' '}
+                                              · Certified by{' '}
+                                              <span className="font-semibold text-[#111315]">
+                                                {inspectedAo2Doc.endorsedBy ??
+                                                  `${principalDisplayName} (${principalRoleTitle})`}
+                                              </span>
+                                            </>
+                                          )}
                                         </p>
                                       </div>
 
-                                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-md bg-[#D1FAE5] text-[#065F46] shrink-0 self-start">
-                                        <Award className="w-3.5 h-3.5" />
-                                        <span>Endorsed/Principal</span>
-                                      </span>
+                                      {isEndorsed ? (
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-md bg-[#D1FAE5] text-[#065F46] shrink-0 self-start">
+                                          <Award className="w-3.5 h-3.5" />
+                                          <span>Endorsed/Principal</span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-md bg-[#F1F5F9] text-[#475569] shrink-0 self-start">
+                                          <Clock className="w-3.5 h-3.5" />
+                                          <span>{inspectedAo2Doc.principalReviewStatus}</span>
+                                        </span>
+                                      )}
                                     </div>
 
                                     {inspectedAo2Doc.principalNote && (
@@ -5282,7 +5409,7 @@ export function PortalWorkspace({
                                         {inspectedAo2Doc.fileName} · {inspectedAo2Doc.fileSizeLabel}
                                       </span>
                                       <div className="flex flex-wrap items-center gap-2.5">
-                                        {isInlineFrameFile && (
+                                        {(isInlineFrameFile || isImageFile) && (
                                           <button
                                             type="button"
                                             onClick={() => handlePrintAttachedFile(inspectedAo2Doc)}
@@ -5294,12 +5421,16 @@ export function PortalWorkspace({
                                         )}
                                         <button
                                           type="button"
-                                          onClick={() => handlePrintEndorsedDocument(inspectedAo2Doc)}
+                                          onClick={() => handlePrintTeacherDoc(inspectedAo2Doc)}
                                           style={{ backgroundColor: frontendConfig.accentColor }}
                                           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer hover:opacity-95"
                                         >
                                           <Printer className="w-3.5 h-3.5" />
-                                          <span>Print Endorsed Document</span>
+                                          <span>
+                                            {isEndorsed
+                                              ? 'Print Endorsed Document'
+                                              : 'Print Document'}
+                                          </span>
                                         </button>
                                       </div>
                                     </div>
@@ -5321,10 +5452,17 @@ export function PortalWorkspace({
                           <div className="bg-white w-full max-w-4xl max-h-[90vh] rounded-2xl border border-[#E2E5E9] shadow-2xl flex flex-col overflow-hidden">
                             <div className="px-6 py-4 border-b border-[#E2E5E9] flex items-start justify-between gap-4">
                               <div className="space-y-1">
-                                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#065F46] bg-[#D1FAE5] px-2 py-0.5 rounded">
-                                  <Award className="w-3 h-3" />
-                                  <span>Endorsed/Principal</span>
-                                </div>
+                                {isDocEndorsedToAo2(inspectedAo2Doc) ? (
+                                  <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#065F46] bg-[#D1FAE5] px-2 py-0.5 rounded">
+                                    <Award className="w-3 h-3" />
+                                    <span>Endorsed/Principal</span>
+                                  </div>
+                                ) : (
+                                  <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#475569] bg-[#F1F5F9] px-2 py-0.5 rounded">
+                                    <Clock className="w-3 h-3" />
+                                    <span>{inspectedAo2Doc.principalReviewStatus}</span>
+                                  </div>
+                                )}
                                 <h4 className="font-display text-xl font-semibold text-[#111315]">
                                   {inspectedAo2Doc.title}
                                 </h4>
@@ -5406,15 +5544,46 @@ export function PortalWorkspace({
                                 <Download className="w-3.5 h-3.5" />
                                 <span>Download Original File</span>
                               </a>
-                              <button
-                                type="button"
-                                onClick={() => handlePrintEndorsedDocument(inspectedAo2Doc)}
-                                style={{ backgroundColor: frontendConfig.accentColor }}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                                <span>Print Endorsed Document</span>
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                {(() => {
+                                  const mExt = inspectedAo2Doc.fileName
+                                    .toLowerCase()
+                                    .split('.')
+                                    .pop();
+                                  const canPrintAttached =
+                                    mExt === 'pdf' ||
+                                    mExt === 'txt' ||
+                                    mExt === 'csv' ||
+                                    mExt === 'md' ||
+                                    mExt === 'png' ||
+                                    mExt === 'jpg' ||
+                                    mExt === 'jpeg' ||
+                                    mExt === 'webp';
+                                  return canPrintAttached ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePrintAttachedFile(inspectedAo2Doc)}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#111315] bg-[#F8F9FA] hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg cursor-pointer"
+                                    >
+                                      <Printer className="w-3.5 h-3.5" />
+                                      <span>Print Attached {mExt?.toUpperCase()}</span>
+                                    </button>
+                                  ) : null;
+                                })()}
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintTeacherDoc(inspectedAo2Doc)}
+                                  style={{ backgroundColor: frontendConfig.accentColor }}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>
+                                    {isDocEndorsedToAo2(inspectedAo2Doc)
+                                      ? 'Print Endorsed Document'
+                                      : 'Print Document'}
+                                  </span>
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -6451,7 +6620,7 @@ export function PortalWorkspace({
                                     required
                                     value={newAccFullName}
                                     onChange={(e) => setNewAccFullName(e.target.value)}
-                                    placeholder="e.g., Clarissa Dizon, LPT"
+                                    placeholder="e.g., GLENDA LLAVANES LOGIA"
                                     className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA]"
                                   />
                                 </div>
@@ -6618,7 +6787,7 @@ export function PortalWorkspace({
                                             ? 'e.g., r.gabrito'
                                             : addAccountMode === 'principal'
                                             ? 'e.g., principal.delacruz'
-                                            : 'e.g., c.dizon'
+                                            : 'e.g., j.lecetivo'
                                         }
                                         className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#DCE0E6] bg-white"
                                       />
@@ -6975,24 +7144,37 @@ export function PortalWorkspace({
                             />
                           </div>
                           {dbCollection === 'enrollment' && (
-                            <div className="inline-flex rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] p-0.5">
-                              {(['2026-2027'] as AcademicYear[]).map((yr) => (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {onCreateEnrollmentRow && (
                                 <button
-                                  key={yr}
                                   type="button"
-                                  onClick={() => {
-                                    setDbYearFilter(yr);
-                                    setDbEditingGradeKey(null);
-                                  }}
-                                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
-                                    dbYearFilter === yr
-                                      ? 'bg-[#0B291E] text-white'
-                                      : 'text-[#525866] hover:text-[#111315]'
-                                  }`}
+                                  onClick={() => setShowDbAddGradeForm((prev) => !prev)}
+                                  style={{ backgroundColor: frontendConfig.accentColor }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
                                 >
-                                  SY {yr}
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>{showDbAddGradeForm ? 'Close Add Form' : 'Add Grade Row'}</span>
                                 </button>
-                              ))}
+                              )}
+                              <div className="inline-flex rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] p-0.5">
+                                {(['2026-2027'] as AcademicYear[]).map((yr) => (
+                                  <button
+                                    key={yr}
+                                    type="button"
+                                    onClick={() => {
+                                      setDbYearFilter(yr);
+                                      setDbEditingGradeKey(null);
+                                    }}
+                                    className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
+                                      dbYearFilter === yr
+                                        ? 'bg-[#0B291E] text-white'
+                                        : 'text-[#525866] hover:text-[#111315]'
+                                    }`}
+                                  >
+                                    SY {yr}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
                           )}
                         </div>
@@ -7000,220 +7182,497 @@ export function PortalWorkspace({
 
                       {/* Collection 1: Enrollment Rows */}
                       {dbCollection === 'enrollment' && (
-                        <div className="bg-white rounded-xl border border-[#E2E5E9] overflow-hidden">
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs border-collapse">
-                              <thead className="bg-[#F8FAFC] border-b border-[#E2E5E9] text-[#525866]">
-                                <tr>
-                                  <th className="py-3 px-4 font-semibold">ID / Grade</th>
-                                  <th className="py-3 px-4 font-semibold">Division</th>
-                                  <th className="py-3 px-4 font-semibold">Enrolled</th>
-                                  <th className="py-3 px-4 font-semibold">Capacity</th>
-                                  <th className="py-3 px-4 font-semibold">Teachers</th>
-                                  <th className="py-3 px-4 font-semibold">Sections</th>
-                                  <th className="py-3 px-4 font-semibold">Faculty Lead</th>
-                                  <th className="py-3 px-4 font-semibold text-right">Action</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-[#E2E5E9]">
-                                {(
-                                  (dbOverview?.data.enrollmentByYear ?? enrollmentByYear)[
-                                    dbYearFilter
-                                  ] ?? []
-                                )
-                                  .filter((row) => {
-                                    const q = dbSearch.trim().toLowerCase();
-                                    return (
-                                      !q ||
-                                      row.gradeLabel.toLowerCase().includes(q) ||
-                                      row.id.toLowerCase().includes(q) ||
-                                      row.division.toLowerCase().includes(q) ||
-                                      row.facultyLead.toLowerCase().includes(q)
-                                    );
-                                  })
-                                  .map((row) => {
-                                    const rowKey = `${dbYearFilter}::${row.id}`;
-                                    const isEditing = dbEditingGradeKey === rowKey;
-                                    const isBusy = dbBusyKey === rowKey;
-                                    return (
-                                      <tr key={row.id} className="hover:bg-[#F8FAFC]">
-                                        <td className="py-3 px-4">
-                                          <div className="font-semibold text-[#111315]">
-                                            {row.gradeLabel}
-                                          </div>
-                                          <div className="font-mono text-[11px] text-[#525866]">
-                                            {row.id}
-                                          </div>
-                                        </td>
-                                        <td className="py-3 px-4 text-[#525866]">{row.division}</td>
-                                        <td className="py-3 px-4 font-mono tabular-nums">
-                                          {isEditing ? (
-                                            <input
-                                              type="number"
-                                              min={0}
-                                              max={250}
-                                              value={dbGradeDraft.enrolledStudents}
-                                              onChange={(e) =>
-                                                setDbGradeDraft((prev) => ({
-                                                  ...prev,
-                                                  enrolledStudents: e.target.value,
-                                                }))
-                                              }
-                                              className="w-20 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
-                                            />
-                                          ) : (
-                                            row.enrolledStudents
-                                          )}
-                                        </td>
-                                        <td className="py-3 px-4 font-mono tabular-nums">
-                                          {isEditing ? (
-                                            <input
-                                              type="number"
-                                              min={10}
-                                              max={200}
-                                              value={dbGradeDraft.capacity}
-                                              onChange={(e) =>
-                                                setDbGradeDraft((prev) => ({
-                                                  ...prev,
-                                                  capacity: e.target.value,
-                                                }))
-                                              }
-                                              className="w-20 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
-                                            />
-                                          ) : (
-                                            row.capacity
-                                          )}
-                                        </td>
-                                        <td className="py-3 px-4 font-mono tabular-nums">
-                                          {isEditing ? (
-                                            <input
-                                              type="number"
-                                              min={1}
-                                              max={35}
-                                              value={dbGradeDraft.teachers}
-                                              onChange={(e) =>
-                                                setDbGradeDraft((prev) => ({
-                                                  ...prev,
-                                                  teachers: e.target.value,
-                                                }))
-                                              }
-                                              className="w-16 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
-                                            />
-                                          ) : (
-                                            row.teachers
-                                          )}
-                                        </td>
-                                        <td className="py-3 px-4 font-mono tabular-nums">
-                                          {isEditing ? (
-                                            <input
-                                              type="number"
-                                              min={1}
-                                              max={20}
-                                              value={dbGradeDraft.sections}
-                                              onChange={(e) =>
-                                                setDbGradeDraft((prev) => ({
-                                                  ...prev,
-                                                  sections: e.target.value,
-                                                }))
-                                              }
-                                              className="w-16 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
-                                            />
-                                          ) : (
-                                            row.sections
-                                          )}
-                                        </td>
-                                        <td className="py-3 px-4 text-[#111315]">
-                                          {isEditing ? (
-                                            <input
-                                              type="text"
-                                              value={dbGradeDraft.facultyLead}
-                                              onChange={(e) =>
-                                                setDbGradeDraft((prev) => ({
-                                                  ...prev,
-                                                  facultyLead: e.target.value,
-                                                }))
-                                              }
-                                              className="w-40 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
-                                            />
-                                          ) : (
-                                            row.facultyLead
-                                          )}
-                                        </td>
-                                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                                          {isEditing ? (
-                                            <div className="inline-flex items-center gap-1.5">
-                                              <button
-                                                type="button"
-                                                disabled={isBusy}
-                                                onClick={async () => {
-                                                  setDbBusyKey(rowKey);
-                                                  setAo2ErrorMessage('');
-                                                  setAo2SaveMessage('');
-                                                  const res = await onAo2UpdateDbEnrollmentRow({
-                                                    year: dbYearFilter,
-                                                    gradeId: row.id,
-                                                    enrolledStudents:
-                                                      Number(dbGradeDraft.enrolledStudents) || 0,
-                                                    capacity: Number(dbGradeDraft.capacity) || row.capacity,
-                                                    teachers: Number(dbGradeDraft.teachers) || 1,
-                                                    sections: Number(dbGradeDraft.sections) || 1,
-                                                    facultyLead: dbGradeDraft.facultyLead,
-                                                  });
-                                                  setDbBusyKey(null);
-                                                  if (!res.ok) {
-                                                    setAo2ErrorMessage(
-                                                      res.error || 'Could not save enrollment row.'
-                                                    );
-                                                    return;
-                                                  }
-                                                  if (res.overview) {
-                                                    setDbOverview(res.overview);
-                                                    setDbJsonDraft(
-                                                      JSON.stringify(res.overview.data, null, 2)
-                                                    );
-                                                  }
-                                                  setDbEditingGradeKey(null);
-                                                  setAo2SaveMessage(
-                                                    `Updated database record ${row.gradeLabel} (SY ${dbYearFilter}).`
-                                                  );
-                                                }}
-                                                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#047857] text-white hover:bg-[#065F46] cursor-pointer"
+                        <div className="space-y-4">
+                          {showDbAddGradeForm && onCreateEnrollmentRow && (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                setAo2ErrorMessage('');
+                                setAo2SaveMessage('');
+                                if (dbNewGradeDraft.gradeLabel.trim().length < 2) {
+                                  setAo2ErrorMessage(
+                                    'Grade level name must be at least 2 characters.'
+                                  );
+                                  return;
+                                }
+                                setDbBusyKey('add-enrollment-row');
+                                const res = await onCreateEnrollmentRow({
+                                  year: dbYearFilter,
+                                  gradeLabel: dbNewGradeDraft.gradeLabel.trim(),
+                                  division: dbNewGradeDraft.division,
+                                  enrolledStudents: Number(dbNewGradeDraft.enrolledStudents) || 0,
+                                  capacity: Number(dbNewGradeDraft.capacity) || 40,
+                                  teachers: Number(dbNewGradeDraft.teachers) || 1,
+                                  sections: Number(dbNewGradeDraft.sections) || 1,
+                                  facultyLead: dbNewGradeDraft.facultyLead.trim(),
+                                  curriculumFocus: dbNewGradeDraft.curriculumFocus.trim(),
+                                });
+                                setDbBusyKey(null);
+                                if (!res.ok) {
+                                  setAo2ErrorMessage(
+                                    res.error || 'Could not add grade-level enrollment row.'
+                                  );
+                                  return;
+                                }
+                                setShowDbAddGradeForm(false);
+                                setDbNewGradeDraft({
+                                  gradeLabel: '',
+                                  division: 'Primary (K–3)',
+                                  enrolledStudents: '30',
+                                  capacity: '40',
+                                  teachers: '1',
+                                  sections: '1',
+                                  facultyLead: '',
+                                  curriculumFocus: '',
+                                });
+                                setAo2SaveMessage(
+                                  `Added grade-level enrollment row for SY ${dbYearFilter}.`
+                                );
+                                void loadAo2Database(true);
+                              }}
+                              className="bg-white rounded-xl border border-[#A7F3D0] p-4 space-y-3"
+                            >
+                              <div className="text-xs font-semibold text-[#0B291E]">
+                                Add Grade-Level Enrollment &amp; Teacher Roster Row (SY {dbYearFilter})
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                                <input
+                                  type="text"
+                                  required
+                                  value={dbNewGradeDraft.gradeLabel}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({
+                                      ...p,
+                                      gradeLabel: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Grade Name (e.g., Grade 7)"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                                <select
+                                  value={dbNewGradeDraft.division}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({
+                                      ...p,
+                                      division: e.target.value as SchoolDivision,
+                                    }))
+                                  }
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                >
+                                  <option value="Primary (K–3)">Primary (K–3)</option>
+                                  <option value="Intermediate (4–6)">Intermediate (4–6)</option>
+                                </select>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={350}
+                                  value={dbNewGradeDraft.enrolledStudents}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({
+                                      ...p,
+                                      enrolledStudents: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Enrolled Students"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={300}
+                                  value={dbNewGradeDraft.capacity}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({ ...p, capacity: e.target.value }))
+                                  }
+                                  placeholder="Capacity"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={50}
+                                  value={dbNewGradeDraft.teachers}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({ ...p, teachers: e.target.value }))
+                                  }
+                                  placeholder="Teachers Count"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={30}
+                                  value={dbNewGradeDraft.sections}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({ ...p, sections: e.target.value }))
+                                  }
+                                  placeholder="Sections"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                                <input
+                                  type="text"
+                                  value={dbNewGradeDraft.facultyLead}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({
+                                      ...p,
+                                      facultyLead: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Faculty Lead"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                                <input
+                                  type="text"
+                                  value={dbNewGradeDraft.curriculumFocus}
+                                  onChange={(e) =>
+                                    setDbNewGradeDraft((p) => ({
+                                      ...p,
+                                      curriculumFocus: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Curriculum Focus"
+                                  className="px-2.5 py-1.5 rounded border border-[#CBD5E1] bg-white"
+                                />
+                              </div>
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowDbAddGradeForm(false)}
+                                  className="px-3 py-1.5 rounded text-xs font-semibold border border-[#DCE0E6] text-[#525866] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={dbBusyKey === 'add-enrollment-row'}
+                                  className="px-3.5 py-1.5 rounded text-xs font-semibold bg-[#047857] text-white cursor-pointer disabled:opacity-60"
+                                >
+                                  {dbBusyKey === 'add-enrollment-row'
+                                    ? 'Saving...'
+                                    : 'Save Grade Row'}
+                                </button>
+                              </div>
+                            </form>
+                          )}
+
+                          <div className="bg-white rounded-xl border border-[#E2E5E9] overflow-hidden">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs border-collapse">
+                                <thead className="bg-[#F8FAFC] border-b border-[#E2E5E9] text-[#525866]">
+                                  <tr>
+                                    <th className="py-3 px-4 font-semibold">ID / Grade</th>
+                                    <th className="py-3 px-4 font-semibold">Division</th>
+                                    <th className="py-3 px-4 font-semibold">Enrolled</th>
+                                    <th className="py-3 px-4 font-semibold">Capacity</th>
+                                    <th className="py-3 px-4 font-semibold">Teachers</th>
+                                    <th className="py-3 px-4 font-semibold">Sections</th>
+                                    <th className="py-3 px-4 font-semibold">Faculty Lead</th>
+                                    <th className="py-3 px-4 font-semibold text-right">Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#E2E5E9]">
+                                  {(
+                                    (dbOverview?.data.enrollmentByYear ?? enrollmentByYear)[
+                                      dbYearFilter
+                                    ] ?? []
+                                  )
+                                    .filter((row) => {
+                                      const q = dbSearch.trim().toLowerCase();
+                                      return (
+                                        !q ||
+                                        row.gradeLabel.toLowerCase().includes(q) ||
+                                        row.id.toLowerCase().includes(q) ||
+                                        row.division.toLowerCase().includes(q) ||
+                                        row.facultyLead.toLowerCase().includes(q)
+                                      );
+                                    })
+                                    .map((row) => {
+                                      const rowKey = `${dbYearFilter}::${row.id}`;
+                                      const delKey = `enrollment::${rowKey}`;
+                                      const isEditing = dbEditingGradeKey === rowKey;
+                                      const confirmingDelete = dbConfirmDeleteKey === delKey;
+                                      const isBusy = dbBusyKey === rowKey || dbBusyKey === delKey;
+                                      return (
+                                        <tr key={row.id} className="hover:bg-[#F8FAFC]">
+                                          <td className="py-3 px-4">
+                                            {isEditing ? (
+                                              <input
+                                                type="text"
+                                                value={dbGradeDraft.gradeLabel}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    gradeLabel: e.target.value,
+                                                  }))
+                                                }
+                                                className="w-36 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs font-semibold"
+                                              />
+                                            ) : (
+                                              <>
+                                                <div className="font-semibold text-[#111315]">
+                                                  {row.gradeLabel}
+                                                </div>
+                                                <div className="font-mono text-[11px] text-[#525866]">
+                                                  {row.id}
+                                                </div>
+                                              </>
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 text-[#525866]">
+                                            {isEditing ? (
+                                              <select
+                                                value={dbGradeDraft.division}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    division: e.target.value as SchoolDivision,
+                                                  }))
+                                                }
+                                                className="px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
                                               >
-                                                Save
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => setDbEditingGradeKey(null)}
-                                                className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#525866] hover:text-[#111315] cursor-pointer"
-                                              >
-                                                Cancel
-                                              </button>
-                                            </div>
-                                          ) : (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setDbEditingGradeKey(rowKey);
-                                                setDbGradeDraft({
-                                                  enrolledStudents: String(row.enrolledStudents),
-                                                  capacity: String(row.capacity),
-                                                  teachers: String(row.teachers),
-                                                  sections: String(row.sections),
-                                                  facultyLead: row.facultyLead,
-                                                });
-                                              }}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#111315] hover:bg-[#F1F5F9] cursor-pointer"
-                                            >
-                                              <Pencil className="w-3 h-3" />
-                                              <span>Edit Row</span>
-                                            </button>
-                                          )}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                              </tbody>
-                            </table>
+                                                <option value="Primary (K–3)">Primary (K–3)</option>
+                                                <option value="Intermediate (4–6)">
+                                                  Intermediate (4–6)
+                                                </option>
+                                              </select>
+                                            ) : (
+                                              row.division
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 font-mono tabular-nums">
+                                            {isEditing ? (
+                                              <input
+                                                type="number"
+                                                min={0}
+                                                max={250}
+                                                value={dbGradeDraft.enrolledStudents}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    enrolledStudents: e.target.value,
+                                                  }))
+                                                }
+                                                className="w-20 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
+                                              />
+                                            ) : (
+                                              row.enrolledStudents
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 font-mono tabular-nums">
+                                            {isEditing ? (
+                                              <input
+                                                type="number"
+                                                min={1}
+                                                max={300}
+                                                value={dbGradeDraft.capacity}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    capacity: e.target.value,
+                                                  }))
+                                                }
+                                                className="w-20 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
+                                              />
+                                            ) : (
+                                              row.capacity
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 font-mono tabular-nums">
+                                            {isEditing ? (
+                                              <input
+                                                type="number"
+                                                min={0}
+                                                max={50}
+                                                value={dbGradeDraft.teachers}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    teachers: e.target.value,
+                                                  }))
+                                                }
+                                                className="w-16 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
+                                              />
+                                            ) : (
+                                              row.teachers
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 font-mono tabular-nums">
+                                            {isEditing ? (
+                                              <input
+                                                type="number"
+                                                min={1}
+                                                max={30}
+                                                value={dbGradeDraft.sections}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    sections: e.target.value,
+                                                  }))
+                                                }
+                                                className="w-16 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
+                                              />
+                                            ) : (
+                                              row.sections
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 text-[#111315]">
+                                            {isEditing ? (
+                                              <input
+                                                type="text"
+                                                value={dbGradeDraft.facultyLead}
+                                                onChange={(e) =>
+                                                  setDbGradeDraft((prev) => ({
+                                                    ...prev,
+                                                    facultyLead: e.target.value,
+                                                  }))
+                                                }
+                                                className="w-40 px-2 py-1 rounded border border-[#CBD5E1] bg-white text-xs"
+                                              />
+                                            ) : (
+                                              row.facultyLead
+                                            )}
+                                          </td>
+                                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                                            {isEditing ? (
+                                              <div className="inline-flex items-center gap-1.5">
+                                                <button
+                                                  type="button"
+                                                  disabled={isBusy}
+                                                  onClick={async () => {
+                                                    setDbBusyKey(rowKey);
+                                                    setAo2ErrorMessage('');
+                                                    setAo2SaveMessage('');
+                                                    const res = await onAo2UpdateDbEnrollmentRow({
+                                                      year: dbYearFilter,
+                                                      gradeId: row.id,
+                                                      gradeLabel: dbGradeDraft.gradeLabel.trim(),
+                                                      division: dbGradeDraft.division,
+                                                      enrolledStudents:
+                                                        Number(dbGradeDraft.enrolledStudents) || 0,
+                                                      capacity:
+                                                        Number(dbGradeDraft.capacity) || row.capacity,
+                                                      teachers: Number(dbGradeDraft.teachers) || 0,
+                                                      sections: Number(dbGradeDraft.sections) || 1,
+                                                      facultyLead: dbGradeDraft.facultyLead,
+                                                      curriculumFocus:
+                                                        dbGradeDraft.curriculumFocus.trim(),
+                                                    });
+                                                    setDbBusyKey(null);
+                                                    if (!res.ok) {
+                                                      setAo2ErrorMessage(
+                                                        res.error ||
+                                                          'Could not save enrollment row.'
+                                                      );
+                                                      return;
+                                                    }
+                                                    if (res.overview) {
+                                                      setDbOverview(res.overview);
+                                                      setDbJsonDraft(
+                                                        JSON.stringify(res.overview.data, null, 2)
+                                                      );
+                                                    }
+                                                    setDbEditingGradeKey(null);
+                                                    setAo2SaveMessage(
+                                                      `Updated database record ${
+                                                        dbGradeDraft.gradeLabel.trim() ||
+                                                        row.gradeLabel
+                                                      } (SY ${dbYearFilter}).`
+                                                    );
+                                                  }}
+                                                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#047857] text-white hover:bg-[#065F46] cursor-pointer"
+                                                >
+                                                  Save
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setDbEditingGradeKey(null)}
+                                                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#525866] hover:text-[#111315] cursor-pointer"
+                                                >
+                                                  Cancel
+                                                </button>
+                                              </div>
+                                            ) : confirmingDelete ? (
+                                              <div className="inline-flex items-center gap-1.5">
+                                                <button
+                                                  type="button"
+                                                  disabled={isBusy}
+                                                  onClick={async () => {
+                                                    if (!onDeleteEnrollmentRow) return;
+                                                    setDbBusyKey(delKey);
+                                                    const res = await onDeleteEnrollmentRow(
+                                                      dbYearFilter,
+                                                      row.id
+                                                    );
+                                                    setDbBusyKey(null);
+                                                    setDbConfirmDeleteKey(null);
+                                                    if (!res.ok) {
+                                                      setAo2ErrorMessage(
+                                                        res.error ||
+                                                          'Could not delete grade-level row.'
+                                                      );
+                                                      return;
+                                                    }
+                                                    setAo2SaveMessage(
+                                                      `Deleted grade-level row ${row.gradeLabel} (SY ${dbYearFilter}).`
+                                                    );
+                                                    void loadAo2Database(true);
+                                                  }}
+                                                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] cursor-pointer"
+                                                >
+                                                  Confirm Delete
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setDbConfirmDeleteKey(null)}
+                                                  className="px-2 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#525866] cursor-pointer"
+                                                >
+                                                  Cancel
+                                                </button>
+                                              </div>
+                                            ) : (
+                                              <div className="inline-flex items-center gap-1.5">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setDbConfirmDeleteKey(null);
+                                                    setDbEditingGradeKey(rowKey);
+                                                    setDbGradeDraft({
+                                                      gradeLabel: row.gradeLabel,
+                                                      division: row.division,
+                                                      enrolledStudents: String(
+                                                        row.enrolledStudents
+                                                      ),
+                                                      capacity: String(row.capacity),
+                                                      teachers: String(row.teachers),
+                                                      sections: String(row.sections),
+                                                      facultyLead: row.facultyLead,
+                                                      curriculumFocus: row.curriculumFocus,
+                                                    });
+                                                  }}
+                                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#111315] hover:bg-[#F1F5F9] cursor-pointer"
+                                                >
+                                                  <Pencil className="w-3 h-3" />
+                                                  <span>Edit Row</span>
+                                                </button>
+                                                {onDeleteEnrollmentRow && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setDbConfirmDeleteKey(delKey)}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                                                  >
+                                                    <Trash2 className="w-3 h-3" />
+                                                    <span>Delete</span>
+                                                  </button>
+                                                )}
+                                              </div>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
                         </div>
                       )}
@@ -7659,14 +8118,24 @@ export function PortalWorkspace({
                                               </button>
                                             </div>
                                           ) : (
-                                            <button
-                                              type="button"
-                                              onClick={() => setDbConfirmDeleteKey(delKey)}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
-                                            >
-                                              <Trash2 className="w-3 h-3" />
-                                              <span>Delete</span>
-                                            </button>
+                                            <div className="inline-flex items-center gap-1.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => handlePrintTeacherDoc(doc)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#111315] hover:bg-[#F1F5F9] cursor-pointer"
+                                              >
+                                                <Printer className="w-3 h-3" />
+                                                <span>Print</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => setDbConfirmDeleteKey(delKey)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                                <span>Delete</span>
+                                              </button>
+                                            </div>
                                           )}
                                         </td>
                                       </tr>
@@ -7778,14 +8247,24 @@ export function PortalWorkspace({
                                               </button>
                                             </div>
                                           ) : (
-                                            <button
-                                              type="button"
-                                              onClick={() => setDbConfirmDeleteKey(delKey)}
-                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
-                                            >
-                                              <Trash2 className="w-3 h-3" />
-                                              <span>Delete</span>
-                                            </button>
+                                            <div className="inline-flex items-center gap-1.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => handlePrintPrincipalDoc(doc)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#DCE0E6] text-[#111315] hover:bg-[#F1F5F9] cursor-pointer"
+                                              >
+                                                <Printer className="w-3 h-3" />
+                                                <span>Print</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => setDbConfirmDeleteKey(delKey)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                                <span>Delete</span>
+                                              </button>
+                                            </div>
                                           )}
                                         </td>
                                       </tr>

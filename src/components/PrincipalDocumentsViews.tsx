@@ -9,6 +9,7 @@ import {
   Eye,
   FileText,
   Lock,
+  Printer,
   Search,
   Send,
   Trash2,
@@ -20,6 +21,7 @@ import type {
   PrincipalDocumentCategory,
   SiteBackendConfig,
 } from '../types/schoolConfig';
+import { printAttachedFileUrl } from '../utils/printDocument';
 
 export const PRINCIPAL_DOC_CATEGORIES: PrincipalDocumentCategory[] = [
   'School Memorandum',
@@ -242,6 +244,7 @@ interface PrincipalDocumentsManagerProps {
     file?: File | null;
   }) => Promise<{ ok: boolean; error?: string; notifiedCount?: number }>;
   onDeletePrincipalDocument?: (docId: string) => Promise<{ ok: boolean; error?: string }>;
+  onPrintDocument?: (doc: PrincipalDocument) => void;
 }
 
 export function PrincipalDocumentsManager({
@@ -255,6 +258,7 @@ export function PrincipalDocumentsManager({
   onSelectDocId,
   onUploadPrincipalDocument,
   onDeletePrincipalDocument,
+  onPrintDocument,
 }: PrincipalDocumentsManagerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -483,13 +487,38 @@ export function PrincipalDocumentsManager({
               </button>
             </div>
 
-            <a
-              href={fileDownloadUrl}
-              className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md"
-            >
-              <Download className="w-3 h-3" />
-              <span>Download File</span>
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              {onPrintDocument && (isInlineFrameFile || isImageFile) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void printAttachedFileUrl(fileViewUrl, () => onPrintDocument(doc), doc.fileName)
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>Print Attached {fileExt.toUpperCase() || 'FILE'}</span>
+                </button>
+              )}
+              {onPrintDocument && (
+                <button
+                  type="button"
+                  onClick={() => onPrintDocument(doc)}
+                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-semibold text-white rounded-md cursor-pointer hover:opacity-95"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>Print Document</span>
+                </button>
+              )}
+              <a
+                href={fileDownloadUrl}
+                className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md"
+              >
+                <Download className="w-3 h-3" />
+                <span>Download File</span>
+              </a>
+            </div>
           </div>
 
           {contentMode === 'content' ? (
@@ -775,15 +804,17 @@ export function PrincipalDocumentsManager({
                   {filteredDocs.map((doc) => {
                     const selected = inspectedDoc?.id === doc.id;
                     return (
-                      <button
+                      <div
                         key={doc.id}
-                        type="button"
-                        onClick={() => setActiveDoc(doc.id)}
-                        className={`w-full text-left p-4 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        className={`p-4 flex items-center justify-between gap-3 transition-colors ${
                           selected ? 'bg-[#EFF6FF]' : 'hover:bg-[#F8FAFC]'
                         }`}
                       >
-                        <div className="min-w-0 space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setActiveDoc(doc.id)}
+                          className="min-w-0 flex-1 text-left cursor-pointer space-y-0.5"
+                        >
                           <div className="text-[11px] font-semibold text-[#1E40AF]">
                             {doc.category} · {doc.uploadedAt}
                           </div>
@@ -793,12 +824,27 @@ export function PrincipalDocumentsManager({
                           <div className="text-[11px] font-mono text-[#525866] truncate">
                             {doc.fileName} ({doc.fileSizeLabel})
                           </div>
+                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {onPrintDocument && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveDoc(doc.id);
+                                onPrintDocument(doc);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" />
+                              <span>Print</span>
+                            </button>
+                          )}
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-1 rounded-md shrink-0">
+                            <Lock className="w-3 h-3" />
+                            <span>Saved</span>
+                          </span>
                         </div>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-1 rounded-md shrink-0">
-                          <Lock className="w-3 h-3" />
-                          <span>Saved</span>
-                        </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -859,23 +905,42 @@ export function PrincipalDocumentsManager({
                 {filteredDocs.map((doc) => {
                   const selected = inspectedDoc?.id === doc.id;
                   return (
-                    <button
+                    <div
                       key={doc.id}
-                      type="button"
-                      onClick={() => setActiveDoc(doc.id)}
-                      className={`w-full text-left p-4 space-y-1 cursor-pointer transition-colors ${
+                      className={`p-4 space-y-2 transition-colors ${
                         selected ? 'bg-[#EFF6FF]' : 'hover:bg-[#F8FAFC]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-semibold text-[#1E40AF]">{doc.category}</span>
-                        <span className="text-[#525866]">{doc.uploadedAt}</span>
-                      </div>
-                      <div className="text-sm font-semibold text-[#111315]">{doc.title}</div>
-                      <div className="text-[11px] font-mono text-[#525866] truncate">
-                        {doc.fileName} ({doc.fileSizeLabel})
-                      </div>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveDoc(doc.id)}
+                        className="w-full text-left space-y-1 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-[#1E40AF]">{doc.category}</span>
+                          <span className="text-[#525866]">{doc.uploadedAt}</span>
+                        </div>
+                        <div className="text-sm font-semibold text-[#111315]">{doc.title}</div>
+                        <div className="text-[11px] font-mono text-[#525866] truncate">
+                          {doc.fileName} ({doc.fileSizeLabel})
+                        </div>
+                      </button>
+                      {onPrintDocument && (
+                        <div className="flex justify-end pt-1 border-t border-[#E2E5E9]/70">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveDoc(doc.id);
+                              onPrintDocument(doc);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#111315] bg-white hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>Print</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>

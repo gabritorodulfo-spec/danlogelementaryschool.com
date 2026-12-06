@@ -31,6 +31,7 @@ import {
   SCHOOL_CALENDAR_EVENTS,
   SCHOOL_DISPATCHES,
   SchoolDispatch,
+  SchoolDivision,
   TEACHER_PORTAL_PROFILES,
 } from './data/schoolData';
 import {
@@ -503,6 +504,98 @@ export default function App() {
       setEnrollmentByYear(data.enrollmentByYear);
       setAuditLog(data.auditLog);
     }
+  };
+
+  const handleCreateEnrollmentRow = async (payload: {
+    year: AcademicYear;
+    gradeLabel: string;
+    division: SchoolDivision;
+    enrolledStudents: number;
+    capacity: number;
+    teachers: number;
+    sections: number;
+    facultyLead: string;
+    curriculumFocus: string;
+    assignedTeacherIds?: string[];
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const res = await fetch('/api/enrollment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-role': 'AO-II',
+        'x-ao2-token': ao2Session?.token ?? '',
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not add grade-level enrollment row.' };
+    }
+    if (data.enrollmentByYear) setEnrollmentByYear(data.enrollmentByYear);
+    if (data.staffRecords) setStaffRecords(data.staffRecords);
+    if (data.auditLog) setAuditLog(data.auditLog);
+    return { ok: true };
+  };
+
+  const handleEditEnrollmentRow = async (
+    year: AcademicYear,
+    gradeId: string,
+    payload: {
+      gradeLabel: string;
+      division: SchoolDivision;
+      enrolledStudents: number;
+      capacity: number;
+      teachers: number;
+      sections: number;
+      facultyLead: string;
+      curriculumFocus: string;
+      assignedTeacherIds?: string[];
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await fetch(
+      `/api/enrollment/${encodeURIComponent(year)}/${encodeURIComponent(gradeId)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-role': 'AO-II',
+          'x-ao2-token': ao2Session?.token ?? '',
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not update grade-level enrollment row.' };
+    }
+    if (data.enrollmentByYear) setEnrollmentByYear(data.enrollmentByYear);
+    if (data.staffRecords) setStaffRecords(data.staffRecords);
+    if (data.auditLog) setAuditLog(data.auditLog);
+    return { ok: true };
+  };
+
+  const handleDeleteEnrollmentRow = async (
+    year: AcademicYear,
+    gradeId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await fetch(
+      `/api/enrollment/${encodeURIComponent(year)}/${encodeURIComponent(gradeId)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          'x-admin-role': 'AO-II',
+          'x-ao2-token': ao2Session?.token ?? '',
+        },
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not delete grade-level enrollment row.' };
+    }
+    if (data.enrollmentByYear) setEnrollmentByYear(data.enrollmentByYear);
+    if (data.staffRecords) setStaffRecords(data.staffRecords);
+    if (data.auditLog) setAuditLog(data.auditLog);
+    return { ok: true };
   };
 
   const handleTeacherLogin = async (
@@ -1404,6 +1497,104 @@ export default function App() {
     return { ok: true };
   };
 
+  const handleAo2CreateRequisition = async (payload: {
+    teacherId?: string;
+    itemName: string;
+    category: MaterialRequisitionCategory;
+    quantity: number;
+    unit: string;
+    urgency: RequisitionUrgency;
+    neededBy?: string;
+    purpose: string;
+    ao2Status?: Ao2RequisitionStatus;
+    ao2Note?: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!ao2Session) {
+      return {
+        ok: false,
+        error: 'Sign in with an AO-II account to add a material requisition.',
+      };
+    }
+    const res = await fetch('/api/admin/requisitions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-role': 'AO-II',
+        'x-ao2-token': ao2Session.token,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not add material requisition.' };
+    }
+    setMaterialRequisitions(data.materialRequisitions ?? []);
+    if (data.auditLog) setAuditLog(data.auditLog);
+    return { ok: true };
+  };
+
+  const handleAo2UpdateRequisition = async (
+    id: string,
+    payload: {
+      teacherId?: string;
+      itemName: string;
+      category: MaterialRequisitionCategory;
+      quantity: number;
+      unit: string;
+      urgency: RequisitionUrgency;
+      neededBy?: string;
+      purpose: string;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!ao2Session) {
+      return {
+        ok: false,
+        error: 'Sign in with an AO-II account to update a material requisition.',
+      };
+    }
+    const res = await fetch(`/api/admin/requisitions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-role': 'AO-II',
+        'x-ao2-token': ao2Session.token,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not update material requisition.' };
+    }
+    setMaterialRequisitions(data.materialRequisitions ?? []);
+    if (data.auditLog) setAuditLog(data.auditLog);
+    return { ok: true };
+  };
+
+  const handleAo2DeleteRequisition = async (
+    id: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!ao2Session) {
+      return {
+        ok: false,
+        error: 'Sign in with an AO-II account to delete material requisitions.',
+      };
+    }
+    const res = await fetch(`/api/admin/requisitions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: {
+        'x-admin-role': 'AO-II',
+        'x-ao2-token': ao2Session.token,
+      },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not delete material requisition.' };
+    }
+    setMaterialRequisitions(data.materialRequisitions ?? []);
+    if (data.auditLog) setAuditLog(data.auditLog);
+    return { ok: true };
+  };
+
   const handlePrincipalReviewRequisition = async (
     id: string,
     payload: { principalStatus?: PrincipalRequisitionStatus; principalNote?: string }
@@ -1766,6 +1957,64 @@ export default function App() {
         return {
           ok: false,
           error: imgData.error || 'Activity saved, but image upload failed.',
+        };
+      }
+      setActivityPosts(imgData.activityPosts ?? []);
+    }
+    return { ok: true };
+  };
+
+  const handleUpdateActivityPost = async (
+    postId: string,
+    payload: {
+      title: string;
+      category: ActivityPostCategory;
+      dateConducted: string;
+      participants: string;
+      location: string;
+      description: string;
+      imageFile?: File | null;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!ao2Session) {
+      return {
+        ok: false,
+        error: 'Only an AO-II Administrator account can edit Student Life & Activities posts.',
+      };
+    }
+    const { imageFile, ...body } = payload;
+    const res = await fetch(`/api/activities/${encodeURIComponent(postId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-role': 'AO-II',
+        'x-ao2-token': ao2Session.token,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not update activity post.' };
+    }
+    setActivityPosts(data.activityPosts ?? []);
+    if (data.auditLog) setAuditLog(data.auditLog);
+
+    if (imageFile) {
+      const imgRes = await fetch(`/api/activities/${encodeURIComponent(postId)}/image`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': imageFile.type || 'image/jpeg',
+          'x-file-name': encodeURIComponent(imageFile.name),
+          'x-admin-role': 'AO-II',
+          'x-ao2-token': ao2Session.token,
+        },
+        body: imageFile,
+      });
+      const imgData = await imgRes.json().catch(() => ({}));
+      if (!imgRes.ok) {
+        return {
+          ok: false,
+          error: imgData.error || 'Activity details saved, but image update failed.',
         };
       }
       setActivityPosts(imgData.activityPosts ?? []);
@@ -2304,11 +2553,14 @@ export default function App() {
   const handleAo2UpdateDbEnrollmentRow = async (payload: {
     year: AcademicYear;
     gradeId: string;
+    gradeLabel?: string;
+    division?: SchoolDivision;
     enrolledStudents: number;
     capacity: number;
     teachers: number;
     sections: number;
     facultyLead: string;
+    curriculumFocus?: string;
   }): Promise<{ ok: boolean; overview?: DatabaseOverview; error?: string }> => {
     const res = await fetch('/api/admin/database/enrollment-row', {
       method: 'PATCH',
@@ -2492,6 +2744,7 @@ export default function App() {
             onAddTeacherNote={handleAddTeacherNote}
             onSaveStudentDocFeedback={handleSaveStudentDocFeedback}
             onCreateActivityPost={handleCreateActivityPost}
+            onUpdateActivityPost={handleUpdateActivityPost}
             onDeleteActivityPost={handleDeleteActivityPost}
             onCreateHomePost={handleCreateHomePost}
             onDeleteHomePost={handleDeleteHomePost}
@@ -2500,6 +2753,9 @@ export default function App() {
             onDeleteCalendarActivity={handleDeleteCalendarActivity}
             onAo2FetchDatabase={handleAo2FetchDatabase}
             onAo2UpdateDbEnrollmentRow={handleAo2UpdateDbEnrollmentRow}
+            onCreateEnrollmentRow={handleCreateEnrollmentRow}
+            onEditEnrollmentRow={handleEditEnrollmentRow}
+            onDeleteEnrollmentRow={handleDeleteEnrollmentRow}
             onAo2DeleteDbRecord={handleAo2DeleteDbRecord}
             onAo2RestoreDatabase={handleAo2RestoreDatabase}
             onResetSystemDefaults={handleResetSystemDefaults}
@@ -2509,6 +2765,9 @@ export default function App() {
             }}
             onTeacherCreateRequisition={handleTeacherCreateRequisition}
             onTeacherDeleteRequisition={handleTeacherDeleteRequisition}
+            onAo2CreateRequisition={handleAo2CreateRequisition}
+            onAo2UpdateRequisition={handleAo2UpdateRequisition}
+            onAo2DeleteRequisition={handleAo2DeleteRequisition}
             onAo2ReviewRequisition={handleAo2ReviewRequisition}
             onPrincipalReviewRequisition={handlePrincipalReviewRequisition}
             onSubmitLeaveApplication={handleSubmitLeaveApplication}
@@ -2817,6 +3076,12 @@ export default function App() {
               }
               onOpenAo2Portal={() => navigateToPage('portal', undefined, 'ao2')}
               onUpdateEnrollment={handleUpdateEnrollment}
+              onCreateEnrollmentRow={handleCreateEnrollmentRow}
+              onEditEnrollmentRow={handleEditEnrollmentRow}
+              onDeleteEnrollmentRow={handleDeleteEnrollmentRow}
+              onAddStaff={handleAo2AddStaffRecord}
+              onUpdateStaff={handleAo2UpdateStaffRecord}
+              onDeleteStaff={handleAo2DeleteStaffRecord}
             />
           ) : (
             <section className="py-20">
@@ -3004,10 +3269,15 @@ export default function App() {
           posts={homePosts}
         />
 
-        {/* Section 3: Photos of Activities Conducted (Viewing Only) */}
+        {/* Section 3: Photos of Activities Conducted (AO-II can edit, save, add & delete) */}
         <ActivitiesGallery
           accentColor={frontendConfig.accentColor}
           customPosts={activityPosts}
+          hasHydrated={hasHydratedStore}
+          canAo2Manage={Boolean(ao2Session)}
+          onCreateActivityPost={handleCreateActivityPost}
+          onUpdateActivityPost={handleUpdateActivityPost}
+          onDeleteActivityPost={handleDeleteActivityPost}
         />
 
         {/* Section 4: Separate School Calendar of Activities (Home Page) */}

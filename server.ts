@@ -12,6 +12,7 @@ import {
   type AttendanceStatus,
   type CalendarActivityItem,
   type GradeEnrollmentRow,
+  type SchoolDivision,
 } from './src/data/schoolData.ts';
 import type {
   AccountNotification,
@@ -82,6 +83,9 @@ interface SchoolServerStore
   deletedStaffIds?: string[];
   removedLegacyPlaceholders?: boolean;
   assignedCadagPrincipal?: boolean;
+  seededDefaultActivityPosts?: boolean;
+  purgedLegacySampleTeachers?: boolean;
+  updatedDec2026Calendar?: boolean;
   leaveApplications: LeaveApplication[];
   principalDocuments: PrincipalDocument[];
   accountNotifications: AccountNotification[];
@@ -239,8 +243,8 @@ function buildSimplePdfBuffer(title: string, subtitle: string, bodyText: string)
 
 const DEFAULT_DOCUMENT_CONTENT_MAP: Record<string, string> = {
   'up-1': `DANLOG ELEMENTARY SCHOOL — PARENT NOTICE & FIELD WALK GUIDE
-Grade & Section: Kindergarten · Section Sampaguita
-Adviser: Marisol Mendoza, M.Ed.
+Grade & Section: Kindergarten · Primary Division
+Adviser: JOAN RANERA LECETIVO
 Activity Date: Friday, November 21, 2026 · 8:00 a.m. – 10:30 a.m.
 Venue: Danlog School Eco-Garden & Barangay Nature Trail
 
@@ -255,12 +259,12 @@ Pupils will observe native garden plants, record leaf shapes in their sketchbook
 
 3. SUPERVISION & SAFETY PROTOCOL
 - Adult-to-pupil supervision ratio: 1 teacher or parent volunteer per 5 pupils.
-- School first-aid kit and Emergency Contact binder carried by Adviser Mendoza.
+- School first-aid kit and Emergency Contact binder carried by Adviser Lecetivo.
 - Signed Parental Consent slip must be returned on or before Thursday, November 20, 2026.`,
 
   'up-11': `SCIENCE FAIR LAB HANDOUT: WATERSHED FILTRATION PROTOCOL
-Grade & Section: Grade 5 · Section Narra
-Coordinator: Roberto Santos, M.A.Ed.
+Grade & Section: Grade 5 · Intermediate Division
+Coordinator: SALVE RUBIS DE LA TORRE
 Laboratory Room: Science Room 204
 
 I. LEARNING OBJECTIVE
@@ -280,8 +284,8 @@ III. STEP-BY-STEP PROCEDURE
 4. Safety Note: Filtered water is for visual turbidity testing only — do NOT drink test samples. Wash hands with soap after lab cleanup.`,
 
   'up-21': `GRADE 6 LOCAL HERITAGE ESSAY — EVALUATION RUBRIC
-Grade & Section: Grade 6 · Section Molave
-Department Chair: Lorna Evangelista, M.A.T.
+Grade & Section: Grade 6 · Intermediate Division
+Department Chair: CHARITO LOTERTE MESIAS
 Total Score: 100 Points (Aligned with English 6 & Araling Panlipunan 6)
 
 CRITERION 1: HISTORICAL ACCURACY & COMMUNITY VOICE (30 pts)
@@ -312,22 +316,7 @@ function verifyPassword(password: string, salt: string, expectedHash: string): b
 }
 
 function buildDefaultTeacherCredentials(): TeacherCredentialRecord[] {
-  const defaults = [
-    { teacherId: 't-sato', username: 'm.mendoza', initialPass: 'Sampaguita#1975' },
-    { teacherId: 't-chen', username: 'r.santos', initialPass: 'NarraLab#2026' },
-    { teacherId: 't-brooks', username: 'l.evangelista', initialPass: 'MolaveRead#2026' },
-  ];
-  return defaults.map((entry) => {
-    const { salt, hash } = hashPassword(entry.initialPass);
-    return {
-      teacherId: entry.teacherId,
-      username: entry.username,
-      salt,
-      passwordHash: hash,
-      hasCustomPassword: false,
-      updatedAt: 'Nov 15, 2026 · 8:00 a.m.',
-    };
-  });
+  return [];
 }
 
 function buildDefaultStaffCredential(username: string, initialPass: string): StaffCredentialRecord {
@@ -391,7 +380,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Science Wing · Room 204',
       dateReceived: '2026-08-14',
-      issuedToUser: 'Roberto Santos, M.A.Ed. · Grade 5 Narra',
+      issuedToUser: 'SALVE RUBIS DE LA TORRE · Grade 5 Narra',
       dateIssued: '2026-08-20',
       conditionNotes: 'Optics calibrated for Grade 4–6 lab sessions.',
     },
@@ -404,7 +393,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Building 1 · Room 102',
       dateReceived: '2026-09-02',
-      issuedToUser: 'Marisol Mendoza, M.Ed. · Kindergarten Sampaguita',
+      issuedToUser: 'JOAN RANERA LECETIVO · Kindergarten',
       dateIssued: '2026-09-05',
       conditionNotes: 'Complete big-book & phonetic card sets.',
     },
@@ -456,7 +445,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Heritage Wing · Room 301',
       dateReceived: '2026-08-25',
-      issuedToUser: 'Lourdes Evangelista, M.A. · Grade 6 Molave',
+      issuedToUser: 'CHARITO LOTERTE MESIAS · Grade 6 Molave',
       dateIssued: '2026-09-01',
       conditionNotes: 'Issued per pupil for SY 2026–2027.',
     },
@@ -560,7 +549,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Building 1 · Room 102',
       dateReceived: '2026-08-18',
-      issuedToUser: 'Marisol Mendoza, M.Ed. · Kindergarten Sampaguita',
+      issuedToUser: 'JOAN RANERA LECETIVO · Kindergarten',
       dateIssued: '2026-08-25',
       conditionNotes: 'Used for morning phonics and rhythm circles.',
     },
@@ -573,7 +562,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Building 1 · Room 102',
       dateReceived: '2026-09-10',
-      issuedToUser: 'Marisol Mendoza, M.Ed. · Kindergarten Sampaguita',
+      issuedToUser: 'JOAN RANERA LECETIVO · Kindergarten',
       dateIssued: '2026-09-12',
       conditionNotes: 'Assigned for Q2 Kindergarten literacy stations.',
     },
@@ -586,7 +575,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Building 1 · Room 102',
       dateReceived: '2026-09-14',
-      issuedToUser: 'Marisol Mendoza, M.Ed. · Kindergarten Sampaguita',
+      issuedToUser: 'JOAN RANERA LECETIVO · Kindergarten',
       dateIssued: '2026-09-15',
       conditionNotes: 'Sanitized weekly; stored on adviser cabinet.',
     },
@@ -599,7 +588,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Science Wing · Room 204',
       dateReceived: '2026-09-20',
-      issuedToUser: 'Roberto Santos, M.A.Ed. · Grade 5 Narra',
+      issuedToUser: 'SALVE RUBIS DE LA TORRE · Grade 5 Narra',
       dateIssued: '2026-09-22',
       conditionNotes: 'Office and science lab worksheet consumables.',
     },
@@ -612,7 +601,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Science Wing · Room 204',
       dateReceived: '2026-09-05',
-      issuedToUser: 'Roberto Santos, M.A.Ed. · Grade 5 Narra',
+      issuedToUser: 'SALVE RUBIS DE LA TORRE · Grade 5 Narra',
       dateIssued: '2026-09-07',
       conditionNotes: 'Assigned to Grade 5 watershed & soil testing benches.',
     },
@@ -625,7 +614,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Heritage Wing · Room 301',
       dateReceived: '2026-08-22',
-      issuedToUser: 'Lourdes Evangelista, M.A. · Grade 6 Molave',
+      issuedToUser: 'CHARITO LOTERTE MESIAS · Grade 6 Molave',
       dateIssued: '2026-08-28',
       conditionNotes: 'Connected to Grade 6 Molave classroom display.',
     },
@@ -638,7 +627,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Heritage Wing · Room 301',
       dateReceived: '2026-09-19',
-      issuedToUser: 'Lourdes Evangelista, M.A. · Grade 6 Molave',
+      issuedToUser: 'CHARITO LOTERTE MESIAS · Grade 6 Molave',
       dateIssued: '2026-09-21',
       conditionNotes: 'Used for Grade 6 essay rubrics and oral history forms.',
     },
@@ -651,7 +640,7 @@ function buildDefaultInventoryItems(): InventoryItem[] {
       status: 'Issued',
       location: 'Heritage Wing · Room 301',
       dateReceived: '2026-09-24',
-      issuedToUser: 'Lourdes Evangelista, M.A. · Grade 6 Molave',
+      issuedToUser: 'CHARITO LOTERTE MESIAS · Grade 6 Molave',
       dateIssued: '2026-09-25',
       conditionNotes: 'Holds Grade 6 pupil Barangay Danlog oral history essays.',
     },
@@ -662,9 +651,9 @@ function buildDefaultMaterialRequisitions(): MaterialRequisition[] {
   return [
     {
       id: 'req-101',
-      teacherId: 't-chen',
-      teacherName: 'Roberto Santos, M.A.Ed.',
-      teacherGradeSection: 'Grade 5 · Section Narra',
+      teacherId: 'staff-danlog-delatorre',
+      teacherName: 'SALVE RUBIS DE LA TORRE',
+      teacherGradeSection: 'Grade 5 · Intermediate Division',
       itemName: 'Refillable Whiteboard Markers & Graph Flipchart Pads',
       category: 'School Supplies',
       quantity: 4,
@@ -677,9 +666,9 @@ function buildDefaultMaterialRequisitions(): MaterialRequisition[] {
     },
     {
       id: 'req-102',
-      teacherId: 't-sato',
-      teacherName: 'Marisol Mendoza, M.Ed.',
-      teacherGradeSection: 'Kindergarten · Section Sampaguita',
+      teacherId: 'staff-danlog-lecetivo',
+      teacherName: 'JOAN RANERA LECETIVO',
+      teacherGradeSection: 'Kindergarten · Primary Division',
       itemName: 'Heavy-Duty Lamination Machine & Thermal Pouches',
       category: 'Equipment',
       quantity: 1,
@@ -696,9 +685,9 @@ function buildDefaultMaterialRequisitions(): MaterialRequisition[] {
     },
     {
       id: 'req-103',
-      teacherId: 't-brooks',
-      teacherName: 'Lourdes Evangelista, M.A.',
-      teacherGradeSection: 'Grade 6 · Section Molave',
+      teacherId: 'staff-danlog-mesias',
+      teacherName: 'CHARITO LOTERTE MESIAS',
+      teacherGradeSection: 'Grade 6 · Intermediate Division',
       itemName: 'Expanded Manila Folders & Portfolio Fasteners',
       category: 'Other',
       quantity: 5,
@@ -719,11 +708,11 @@ function buildDefaultLeaveApplications(): LeaveApplication[] {
   return [
     {
       id: 'leave-101',
-      applicantAccountId: 't-sato',
+      applicantAccountId: 'staff-danlog-lecetivo',
       applicantRole: 'Teacher',
-      applicantName: 'Marisol Mendoza, M.Ed.',
-      applicantUsername: 'm.mendoza',
-      applicantDepartmentOrGrade: 'Kindergarten · Section Sampaguita',
+      applicantName: 'JOAN RANERA LECETIVO',
+      applicantUsername: 'j.lecetivo',
+      applicantDepartmentOrGrade: 'Kindergarten · Primary Division',
       leaveType: 'Special Privilege Leave',
       startDate: '2026-11-26',
       endDate: '2026-11-27',
@@ -737,18 +726,18 @@ function buildDefaultLeaveApplications(): LeaveApplication[] {
     },
     {
       id: 'leave-102',
-      applicantAccountId: 't-chen',
+      applicantAccountId: 'staff-danlog-delatorre',
       applicantRole: 'Teacher',
-      applicantName: 'Roberto Santos, M.A.Ed.',
-      applicantUsername: 'r.santos',
-      applicantDepartmentOrGrade: 'Grade 5 · Section Narra',
+      applicantName: 'SALVE RUBIS DE LA TORRE',
+      applicantUsername: 's.delatorre',
+      applicantDepartmentOrGrade: 'Grade 5 · Intermediate Division',
       leaveType: 'Study / Official Business Leave',
       startDate: '2026-11-20',
       endDate: '2026-11-20',
       numberOfDays: 1,
       reason: 'District of Pilar II Elementary Science Coaches Briefing & Laboratory Safety Orientation.',
       contactDuringLeave: '+63 917 555 0168',
-      coveringStaff: 'Lourdes Evangelista, M.A.',
+      coveringStaff: 'CHARITO LOTERTE MESIAS',
       submittedAt: 'Nov 14, 2026 · 2:30 p.m.',
       ao2EndorsementStatus: 'Endorsed',
       ao2EndorsedAt: 'Nov 14, 2026 · 4:10 p.m.',
@@ -762,93 +751,9 @@ function buildDefaultLeaveApplications(): LeaveApplication[] {
 }
 
 function buildDefaultStaffRecords(
-  teacherCredentials: TeacherCredentialRecord[]
+  _teacherCredentials: TeacherCredentialRecord[]
 ): StaffMemberRecord[] {
-  const nowLabel = 'Nov 15, 2026 · 8:00 a.m.';
-  const teacherRecords: StaffMemberRecord[] = TEACHER_PORTAL_PROFILES.map((t) => {
-    const cred = teacherCredentials.find((c) => c.teacherId === t.id);
-    return {
-      id: t.id,
-      fullName: t.name,
-      role: 'Teacher',
-      title: t.title,
-      department: t.department,
-      assignedGradeId: t.assignedGradeId,
-      assignedGradeLabel: t.assignedGradeLabel,
-      email: t.email,
-      phone: '+63 (56) 555-0184',
-      room: t.room,
-      officeHours: t.officeHours,
-      employmentStatus: 'Regular / Permanent',
-      portalUsername: cred?.username ?? t.email.split('@')[0],
-      updatedAt: nowLabel,
-    };
-  });
-
-  const additionalAdvisers: StaffMemberRecord[] = [
-    {
-      id: 'staff-g1',
-      fullName: 'Clarissa Dizon, LPT',
-      role: 'Teacher',
-      title: 'Grade 1 Primary Adviser',
-      department: 'Primary Literacy & Mother Tongue',
-      assignedGradeId: 'g1',
-      assignedGradeLabel: 'Grade 1 · Primary Division',
-      email: 'c.dizon@danloges.edu.ph',
-      phone: '+63 (56) 555-0184',
-      room: 'Building 1 · Room 104',
-      officeHours: 'Mon–Fri · 3:00 p.m. – 4:00 p.m.',
-      employmentStatus: 'Regular / Permanent',
-      updatedAt: nowLabel,
-    },
-    {
-      id: 'staff-g2',
-      fullName: 'Rafael Navarro, LPT',
-      role: 'Teacher',
-      title: 'Grade 2 Primary Adviser',
-      department: 'Reading Fluency & Numeracy',
-      assignedGradeId: 'g2',
-      assignedGradeLabel: 'Grade 2 · Primary Division',
-      email: 'r.navarro@danloges.edu.ph',
-      phone: '+63 (56) 555-0184',
-      room: 'Building 1 · Room 106',
-      officeHours: 'Mon–Fri · 3:00 p.m. – 4:00 p.m.',
-      employmentStatus: 'Regular / Permanent',
-      updatedAt: nowLabel,
-    },
-    {
-      id: 'staff-g3',
-      fullName: 'Teresa Villanueva, M.A.',
-      role: 'Teacher',
-      title: 'Grade 3 Primary Adviser',
-      department: 'Primary Science & Heritage',
-      assignedGradeId: 'g3',
-      assignedGradeLabel: 'Grade 3 · Primary Division',
-      email: 't.villanueva@danloges.edu.ph',
-      phone: '+63 (56) 555-0184',
-      room: 'Building 1 · Room 108',
-      officeHours: 'Mon–Fri · 3:00 p.m. – 4:00 p.m.',
-      employmentStatus: 'Regular / Permanent',
-      updatedAt: nowLabel,
-    },
-    {
-      id: 'staff-g4',
-      fullName: 'Arnel Bautista, LPT',
-      role: 'Teacher',
-      title: 'Grade 4 Intermediate Adviser',
-      department: 'Earth Science & EPP Garden Craft',
-      assignedGradeId: 'g4',
-      assignedGradeLabel: 'Grade 4 · Intermediate Division',
-      email: 'a.bautista@danloges.edu.ph',
-      phone: '+63 (56) 555-0184',
-      room: 'Building 2 · Room 202',
-      officeHours: 'Mon–Fri · 3:15 p.m. – 4:15 p.m.',
-      employmentStatus: 'Regular / Permanent',
-      updatedAt: nowLabel,
-    },
-  ];
-
-  return [...teacherRecords, ...additionalAdvisers];
+  return [];
 }
 
 interface RetainedStaffSeedEntry {
@@ -1221,9 +1126,9 @@ function buildDefaultHomePosts(): HomeFeedPost[] {
         'Our Grade 5 Science pupils completed water clarity trials in Science Room 204 this week ahead of the Pilar II District Science Quiz & Fair. Thank you to families who contributed clean gravel and sand filter materials!',
       category: 'Classroom Story',
       authorRole: 'Teacher',
-      authorName: 'Roberto Santos, M.A.Ed.',
-      authorUsername: 'r.santos',
-      authorAccountId: 't-chen',
+      authorName: 'SALVE RUBIS DE LA TORRE',
+      authorUsername: 's.delatorre',
+      authorAccountId: 'staff-danlog-delatorre',
       createdAt: 'Nov 14, 2026 · 4:15 p.m.',
       imageUrl: '/src/assets/images/activity_science_fair_1794813121743.jpg',
       imageAlt: 'Grade 5 pupils demonstrating watershed models',
@@ -1352,10 +1257,10 @@ function buildDefaultState(): SchoolServerStore {
   const defaultUploadedDocs: UploadedCourseDocument[] = [
     {
       id: 'up-1',
-      teacherId: 't-sato',
+      teacherId: 'staff-danlog-lecetivo',
       title: 'Eco-Garden Walk & Parental Consent Guide',
       category: 'Parent Notice',
-      targetCourse: 'Kindergarten · Section Sampaguita',
+      targetCourse: 'Kindergarten · Primary Division',
       fileName: 'sampaguita_garden_field_guide.pdf',
       fileSizeBytes: 1240000,
       fileSizeLabel: '1.2 MB',
@@ -1373,10 +1278,10 @@ function buildDefaultState(): SchoolServerStore {
     },
     {
       id: 'up-11',
-      teacherId: 't-chen',
+      teacherId: 'staff-danlog-delatorre',
       title: 'Science Fair Watershed Filtration Protocol',
       category: 'Lab Handout',
-      targetCourse: 'Grade 5 · Section Narra',
+      targetCourse: 'Grade 5 · Intermediate Division',
       fileName: 'watershed_filtration_lab4.pdf',
       fileSizeBytes: 860000,
       fileSizeLabel: '840 KB',
@@ -1390,10 +1295,10 @@ function buildDefaultState(): SchoolServerStore {
     },
     {
       id: 'up-21',
-      teacherId: 't-brooks',
+      teacherId: 'staff-danlog-mesias',
       title: 'Pilar II Local Heritage Essay Rubric',
       category: 'Assessment Rubric',
-      targetCourse: 'Grade 6 · Section Molave',
+      targetCourse: 'Grade 6 · Intermediate Division',
       fileName: 'grade6_heritage_essay_rubric.pdf',
       fileSizeBytes: 640000,
       fileSizeLabel: '625 KB',
@@ -1461,7 +1366,7 @@ function buildDefaultState(): SchoolServerStore {
     leaveApplications: buildDefaultLeaveApplications(),
     staffRecords: buildDefaultStaffRecords(teacherCredentials),
     studentRecords: buildDefaultStudentRecords(),
-    activityPosts: [],
+    activityPosts: buildDefaultActivityPosts(),
     homePosts: buildDefaultHomePosts(),
     teacherNotes: buildDefaultTeacherNotes(),
     studentDocFeedback: [],
@@ -1472,12 +1377,119 @@ function buildDefaultState(): SchoolServerStore {
     ao2Credential: null,
     ao2Credentials: [],
     primaryAo2AccountId: 'staff-danlog-gabrito',
-    deletedStaffIds: [],
+    deletedStaffIds: ['t-sato', 't-chen', 't-brooks', 'staff-g1', 'staff-g2', 'staff-g3', 'staff-g4'],
     removedLegacyPlaceholders: true,
     assignedCadagPrincipal: true,
+    seededDefaultActivityPosts: true,
+    purgedLegacySampleTeachers: true,
+    updatedDec2026Calendar: true,
   };
   ensureRetainedStaffInStore(store);
   return store;
+}
+
+function buildDefaultActivityPosts(): ActivityPostItem[] {
+  return [
+    {
+      id: 'act-science-fair',
+      title: 'Danlog Elementary Renewable Energy & Watershed Fair',
+      category: 'STEM & Labs',
+      dateConducted: 'November 8, 2026',
+      participants: 'Grades 4–6 · 142 Pupil Presenters',
+      location: 'Main Academic Hall',
+      description:
+        'Intermediate pupils demonstrated working solar-microgrid and clean-water filtration models to parents, teachers, and Pilar II visitors.',
+      image: '/src/assets/images/activity_science_fair_1794813121743.jpg',
+      imageAlt:
+        'Elementary pupils presenting renewable energy and watershed science fair models to teachers and parents',
+      authorRole: 'AO-II',
+      authorName: 'RODULFO C. GABRITO JR.',
+      authorAccountId: 'staff-danlog-gabrito',
+      createdAt: 'Official Record',
+    },
+    {
+      id: 'act-chamber-concert',
+      title: 'Autumn School Choir & Youth Ensemble Recital',
+      category: 'Arts & Music',
+      dateConducted: 'October 24, 2026',
+      participants: 'Grades 3–6 · 64 Pupil Musicians',
+      location: 'Danlog Multi-Purpose Stage',
+      description:
+        'School choir and young string ensemble performed Filipino folk arrangements and classical pieces during Arts Month.',
+      image: '/src/assets/images/activity_arts_music_1794813121589.jpg',
+      imageAlt: 'School choir and young musicians performing on stage',
+      authorRole: 'AO-II',
+      authorName: 'RODULFO C. GABRITO JR.',
+      authorAccountId: 'staff-danlog-gabrito',
+      createdAt: 'Official Record',
+    },
+    {
+      id: 'act-field-day',
+      title: 'All-School Intramurals & Relay Field Day',
+      category: 'Athletics & Field',
+      dateConducted: 'October 10, 2026',
+      participants: 'Grades K–6 · 4 School Houses',
+      location: 'Danlog Grounds & Oval',
+      description:
+        'Kindergarten through Grade 6 teams cheered on classmates in relay sprints, sack races, and team games.',
+      image: '/src/assets/images/activity_sports_field_day_1794813122195.jpg',
+      imageAlt:
+        'Students running a relay race on a green field while classmates cheer with colorful flags',
+      authorRole: 'AO-II',
+      authorName: 'RODULFO C. GABRITO JR.',
+      authorAccountId: 'staff-danlog-gabrito',
+      createdAt: 'Official Record',
+    },
+    {
+      id: 'act-botanical-garden',
+      title: 'Gulayan sa Paaralan & Botanical Discovery Day',
+      category: 'Athletics & Field',
+      dateConducted: 'September 29, 2026',
+      participants: 'Grades K–3 · Primary Homerooms',
+      location: 'Danlog Eco-Garden Courtyard',
+      description:
+        'Primary pupils planted native flowering beds, labeled botanical specimens, and organized the outdoor courtyard bookshelves.',
+      image: '/src/assets/images/hero_colorful_education_1794812726997.jpg',
+      imageAlt:
+        'Primary students and teacher planting and examining flowers in the school eco-garden courtyard',
+      authorRole: 'AO-II',
+      authorName: 'RODULFO C. GABRITO JR.',
+      authorAccountId: 'staff-danlog-gabrito',
+      createdAt: 'Official Record',
+    },
+    {
+      id: 'act-wet-lab',
+      title: 'Grade 5 & 6 Water Quality & Microscopy Lab',
+      category: 'STEM & Labs',
+      dateConducted: 'November 4, 2026',
+      participants: 'Grade 5 Narra & Grade 6 Molave',
+      location: 'Science Room 204',
+      description:
+        'Pupils inspected water samples under optical microscopes and recorded filtration clarity readings with their science teacher.',
+      image: '/src/assets/images/school_science_lab_1794812654843.jpg',
+      imageAlt: 'Pupils using optical microscopes alongside their science teacher in a bright classroom',
+      authorRole: 'AO-II',
+      authorName: 'RODULFO C. GABRITO JR.',
+      authorAccountId: 'staff-danlog-gabrito',
+      createdAt: 'Official Record',
+    },
+    {
+      id: 'act-robotics-timber',
+      title: 'EPP Woodcraft & Beginner Robotics Workshop',
+      category: 'STEM & Labs',
+      dateConducted: 'October 17, 2026',
+      participants: 'Grades 4–6 · Afternoon Maker Club',
+      location: 'EPP & Arts Annex',
+      description:
+        'Pupils constructed wooden bridge trusses and assembled wheeled sensor rovers during Friday afternoon enrichment.',
+      image: '/src/assets/images/school_arts_robotics_1794812655420.jpg',
+      imageAlt: 'Pupils assembling wooden bridge frames and robotics kits at studio workbenches',
+      authorRole: 'AO-II',
+      authorName: 'RODULFO C. GABRITO JR.',
+      authorAccountId: 'staff-danlog-gabrito',
+      createdAt: 'Official Record',
+    },
+  ];
 }
 
 function tryReadStoreFile(filePath: string): Partial<SchoolServerStore> | null {
@@ -1505,7 +1517,9 @@ function loadStore(): SchoolServerStore {
         let dirty = !primary || !fs.existsSync(BACKUP_STORE_PATH);
         if (
           parsed.frontendConfig.heroImage ===
-          '/src/assets/images/hero_colorful_education_1794812726997.jpg'
+            '/src/assets/images/hero_colorful_education_1794812726997.jpg' ||
+          parsed.frontendConfig.heroImage ===
+            '/assets/aistudio/image_67076dab_0848c6ae.jpg'
         ) {
           parsed.frontendConfig.heroImage = '/assets/aistudio/image_608d5cb7_43662196.jpg';
           dirty = true;
@@ -1586,15 +1600,15 @@ function loadStore(): SchoolServerStore {
           const legacyCustodyRemap: Record<string, { old: string; next: string }> = {
             'inv-101': {
               old: 'Mr. David Chen · Science Room 204',
-              next: 'Roberto Santos, M.A.Ed. · Grade 5 Narra',
+              next: 'SALVE RUBIS DE LA TORRE · Grade 5 Narra',
             },
             'inv-102': {
               old: 'Ms. Mariel Sato · Kindergarten Sampaguita',
-              next: 'Marisol Mendoza, M.Ed. · Kindergarten Sampaguita',
+              next: 'JOAN RANERA LECETIVO · Kindergarten',
             },
             'inv-106': {
               old: 'Mrs. Claire Brooks · Grade 6 Molave',
-              next: 'Lourdes Evangelista, M.A. · Grade 6 Molave',
+              next: 'CHARITO LOTERTE MESIAS · Grade 6 Molave',
             },
           };
           const normalizedInventory: InventoryItem[] = parsed.inventoryItems.map((item) => {
@@ -1827,6 +1841,296 @@ function loadStore(): SchoolServerStore {
         }
         if ((normalized.backendConfig?.activeAcademicYear as string) === '2025-2026') {
           normalized.backendConfig.activeAcademicYear = '2026-2027';
+          dirty = true;
+        }
+        if (!parsed.seededDefaultActivityPosts) {
+          const existingIds = new Set((parsed.activityPosts ?? []).map((p) => p.id));
+          const missingDefaults = buildDefaultActivityPosts().filter(
+            (item) => !existingIds.has(item.id)
+          );
+          parsed.activityPosts = [...(parsed.activityPosts ?? []), ...missingDefaults];
+          parsed.seededDefaultActivityPosts = true;
+          dirty = true;
+        }
+        if (
+          !parsed.purgedLegacySampleTeachers ||
+          (normalized.teacherNotes ?? []).some(
+            (n) =>
+              n.id.startsWith('t-sato-') ||
+              n.id.startsWith('t-chen-') ||
+              n.id.startsWith('t-brooks-')
+          )
+        ) {
+          const legacyTeacherIds = new Set([
+            't-sato',
+            't-chen',
+            't-brooks',
+            'staff-g1',
+            'staff-g2',
+            'staff-g3',
+            'staff-g4',
+          ]);
+          const legacyTeacherNames = new Set([
+            'marisol mendoza, m.ed.',
+            'marisol mendoza',
+            'roberto santos, m.a.ed.',
+            'roberto santos',
+            'lourdes evangelista, m.a.',
+            'lourdes evangelista',
+            'lorna evangelista, m.a.t.',
+            'clarissa dizon, lpt',
+            'clarissa dizon',
+            'rafael navarro, lpt',
+            'rafael navarro',
+            'teresa villanueva, m.a.',
+            'teresa villanueva',
+            'arnel bautista, lpt',
+            'arnel bautista',
+          ]);
+          const legacyUsernames = new Set([
+            'm.mendoza',
+            'r.santos',
+            'l.evangelista',
+            'c.dizon',
+            'r.navarro',
+            't.villanueva',
+            'a.bautista',
+          ]);
+
+          const teacherRemapById: Record<
+            string,
+            { id: string; name: string; username: string; gradeSection: string }
+          > = {
+            't-sato': {
+              id: 'staff-danlog-lecetivo',
+              name: 'JOAN RANERA LECETIVO',
+              username: 'j.lecetivo',
+              gradeSection: 'Kindergarten · Primary Division',
+            },
+            't-chen': {
+              id: 'staff-danlog-delatorre',
+              name: 'SALVE RUBIS DE LA TORRE',
+              username: 's.delatorre',
+              gradeSection: 'Grade 5 · Intermediate Division',
+            },
+            't-brooks': {
+              id: 'staff-danlog-mesias',
+              name: 'CHARITO LOTERTE MESIAS',
+              username: 'c.mesias',
+              gradeSection: 'Grade 6 · Intermediate Division',
+            },
+            'staff-g1': {
+              id: 'staff-danlog-logia',
+              name: 'GLENDA LLAVANES LOGIA',
+              username: 'g.logia',
+              gradeSection: 'Grade 1 · Primary Division',
+            },
+            'staff-g2': {
+              id: 'staff-danlog-lleva',
+              name: 'RUBYLYN NACION LLEVA',
+              username: 'r.lleva',
+              gradeSection: 'Grade 2 · Primary Division',
+            },
+            'staff-g3': {
+              id: 'staff-danlog-majin',
+              name: 'ROXAN MACABUHAY MAJIN',
+              username: 'r.majin',
+              gradeSection: 'Grade 3 · Primary Division',
+            },
+            'staff-g4': {
+              id: 'staff-danlog-fuentes',
+              name: 'MARILYN VELASCO FUENTES',
+              username: 'm.fuentes',
+              gradeSection: 'Grade 4 · Intermediate Division',
+            },
+          };
+
+          const gradeLeadRemap: Record<string, string> = {
+            k: 'JOAN RANERA LECETIVO',
+            g1: 'GLENDA LLAVANES LOGIA',
+            g2: 'RUBYLYN NACION LLEVA',
+            g3: 'ROXAN MACABUHAY MAJIN',
+            g4: 'MARILYN VELASCO FUENTES',
+            g5: 'SALVE RUBIS DE LA TORRE',
+            g6: 'CHARITO LOTERTE MESIAS',
+          };
+
+          const mapLegacyName = (rawName: string | undefined): string | undefined => {
+            if (!rawName) return rawName;
+            const lower = rawName.trim().toLowerCase();
+            if (lower.includes('marisol mendoza')) return 'JOAN RANERA LECETIVO';
+            if (lower.includes('roberto santos')) return 'SALVE RUBIS DE LA TORRE';
+            if (lower.includes('lourdes evangelista') || lower.includes('lorna evangelista')) {
+              return 'CHARITO LOTERTE MESIAS';
+            }
+            if (lower.includes('clarissa dizon')) return 'GLENDA LLAVANES LOGIA';
+            if (lower.includes('rafael navarro')) return 'RUBYLYN NACION LLEVA';
+            if (lower.includes('teresa villanueva')) return 'ROXAN MACABUHAY MAJIN';
+            if (lower.includes('arnel bautista')) return 'MARILYN VELASCO FUENTES';
+            return rawName;
+          };
+
+          normalized.staffRecords = (normalized.staffRecords ?? []).filter(
+            (s) =>
+              !legacyTeacherIds.has(s.id) &&
+              !legacyTeacherNames.has(s.fullName.trim().toLowerCase()) &&
+              !(s.portalUsername && legacyUsernames.has(s.portalUsername.trim().toLowerCase()))
+          );
+          normalized.teacherCredentials = (normalized.teacherCredentials ?? []).filter(
+            (c) =>
+              !legacyTeacherIds.has(c.teacherId) &&
+              !legacyUsernames.has(c.username.trim().toLowerCase())
+          );
+
+          const deletedSet = new Set(normalized.deletedStaffIds ?? []);
+          for (const legacyId of legacyTeacherIds) {
+            deletedSet.add(legacyId);
+          }
+          normalized.deletedStaffIds = Array.from(deletedSet);
+
+          if (normalized.enrollmentByYear?.['2026-2027']) {
+            normalized.enrollmentByYear['2026-2027'] =
+              normalized.enrollmentByYear['2026-2027'].map((row) => {
+                const isLegacyLead = legacyTeacherNames.has(
+                  row.facultyLead.trim().toLowerCase()
+                );
+                if (!isLegacyLead) return row;
+                return {
+                  ...row,
+                  facultyLead: gradeLeadRemap[row.id] ?? row.facultyLead,
+                };
+              });
+          }
+
+          normalized.studentRecords = (normalized.studentRecords ?? []).map((st) => {
+            const remap = teacherRemapById[st.adviserId];
+            if (!remap && !legacyTeacherNames.has(st.adviserName.trim().toLowerCase())) {
+              return st;
+            }
+            return {
+              ...st,
+              adviserId: remap?.id ?? st.adviserId,
+              adviserName: remap?.name ?? mapLegacyName(st.adviserName) ?? st.adviserName,
+            };
+          });
+
+          normalized.uploadedDocuments = (normalized.uploadedDocuments ?? []).map((doc) => {
+            const remap = teacherRemapById[doc.teacherId];
+            const defaultBody = DEFAULT_DOCUMENT_CONTENT_MAP[doc.id];
+            return {
+              ...doc,
+              teacherId: remap?.id ?? doc.teacherId,
+              targetCourse: remap ? remap.gradeSection : doc.targetCourse,
+              documentContent:
+                defaultBody &&
+                (!doc.documentContent ||
+                  /Marisol Mendoza|Roberto Santos|Lorna Evangelista|Lourdes Evangelista/i.test(
+                    doc.documentContent
+                  ))
+                  ? defaultBody
+                  : doc.documentContent,
+            };
+          });
+
+          normalized.materialRequisitions = (normalized.materialRequisitions ?? []).map((reqItem) => {
+            const remap = teacherRemapById[reqItem.teacherId];
+            if (!remap && !legacyTeacherNames.has(reqItem.teacherName.trim().toLowerCase())) {
+              return reqItem;
+            }
+            return {
+              ...reqItem,
+              teacherId: remap?.id ?? reqItem.teacherId,
+              teacherName: remap?.name ?? mapLegacyName(reqItem.teacherName) ?? reqItem.teacherName,
+              teacherGradeSection: remap?.gradeSection ?? reqItem.teacherGradeSection,
+            };
+          });
+
+          normalized.leaveApplications = (normalized.leaveApplications ?? []).map((app) => {
+            const remap = teacherRemapById[app.applicantAccountId];
+            const mappedCovering = mapLegacyName(app.coveringStaff);
+            if (
+              !remap &&
+              !legacyTeacherNames.has(app.applicantName.trim().toLowerCase()) &&
+              mappedCovering === app.coveringStaff
+            ) {
+              return app;
+            }
+            return {
+              ...app,
+              applicantAccountId: remap?.id ?? app.applicantAccountId,
+              applicantName:
+                remap?.name ?? mapLegacyName(app.applicantName) ?? app.applicantName,
+              applicantUsername: remap?.username ?? app.applicantUsername,
+              applicantDepartmentOrGrade: remap?.gradeSection ?? app.applicantDepartmentOrGrade,
+              coveringStaff: mappedCovering,
+            };
+          });
+
+          normalized.homePosts = (normalized.homePosts ?? []).map((post) => {
+            const remap = post.authorAccountId ? teacherRemapById[post.authorAccountId] : undefined;
+            if (!remap && !legacyTeacherNames.has(post.authorName.trim().toLowerCase())) {
+              return post;
+            }
+            return {
+              ...post,
+              authorAccountId: remap?.id ?? post.authorAccountId,
+              authorName: remap?.name ?? mapLegacyName(post.authorName) ?? post.authorName,
+              authorUsername: remap?.username ?? post.authorUsername,
+            };
+          });
+
+          normalized.teacherNotes = (normalized.teacherNotes ?? []).map((note) => {
+            const remap = teacherRemapById[note.teacherId];
+            const cleanId = note.id
+              .replace(/^t-sato-/, 'staff-danlog-lecetivo-')
+              .replace(/^t-chen-/, 'staff-danlog-delatorre-')
+              .replace(/^t-brooks-/, 'staff-danlog-mesias-');
+            return {
+              ...note,
+              id: cleanId,
+              teacherId: remap?.id ?? note.teacherId,
+              authorName: remap?.name ?? mapLegacyName(note.authorName) ?? note.authorName,
+            };
+          });
+
+          normalized.studentDocFeedback = (normalized.studentDocFeedback ?? []).map((fb) => {
+            const remap = teacherRemapById[fb.teacherId];
+            if (!remap && !legacyTeacherNames.has(fb.authorName.trim().toLowerCase())) {
+              return fb;
+            }
+            return {
+              ...fb,
+              teacherId: remap?.id ?? fb.teacherId,
+              authorName: remap?.name ?? mapLegacyName(fb.authorName) ?? fb.authorName,
+            };
+          });
+
+          normalized.inventoryItems = (normalized.inventoryItems ?? []).map((item) => {
+            const currentUser = item.issuedToUser ?? '';
+            let nextUser = currentUser;
+            if (/Marisol Mendoza/i.test(currentUser)) {
+              nextUser = 'JOAN RANERA LECETIVO · Kindergarten';
+            } else if (/Roberto Santos/i.test(currentUser)) {
+              nextUser = 'SALVE RUBIS DE LA TORRE · Grade 5 Narra';
+            } else if (/Lourdes Evangelista/i.test(currentUser)) {
+              nextUser = 'CHARITO LOTERTE MESIAS · Grade 6 Molave';
+            }
+            return nextUser !== currentUser ? { ...item, issuedToUser: nextUser } : item;
+          });
+
+          normalized.auditLog = (normalized.auditLog ?? []).filter(
+            (entry) =>
+              !/Marisol Mendoza|Roberto Santos|Lourdes Evangelista|Clarissa Dizon|Rafael Navarro|Teresa Villanueva|Arnel Bautista/i.test(
+                `${entry.actor} ${entry.summary}`
+              )
+          );
+
+          normalized.purgedLegacySampleTeachers = true;
+          dirty = true;
+        }
+        if (!parsed.updatedDec2026Calendar) {
+          normalized.calendarActivities = structuredClone(SCHOOL_CALENDAR_EVENTS);
+          normalized.updatedDec2026Calendar = true;
           dirty = true;
         }
         if (ensureRetainedStaffInStore(normalized)) {
@@ -3023,14 +3327,310 @@ async function startServer() {
     store.enrollmentByYear[year] = rows.map((row: GradeEnrollmentRow) => {
       if (row.id !== gradeId) return row;
       const numeric = Math.max(0, Math.round(Number(value) || 0));
-      if (field === 'teachers') return { ...row, teachers: Math.max(1, Math.min(30, numeric)) };
-      if (field === 'capacity') return { ...row, capacity: Math.max(10, Math.min(150, numeric)) };
-      return { ...row, enrolledStudents: Math.min(row.capacity + 15, numeric) };
+      if (field === 'teachers') return { ...row, teachers: Math.max(0, Math.min(50, numeric)) };
+      if (field === 'capacity') return { ...row, capacity: Math.max(10, Math.min(250, numeric)) };
+      return { ...row, enrolledStudents: Math.min(row.capacity + 25, numeric) };
     });
 
     appendAudit(store, 'Enrollment', `Adjusted ${field} for ${gradeId.toUpperCase()} (${year}).`);
     saveStore(store);
     res.json({ enrollmentByYear: store.enrollmentByYear, auditLog: store.auditLog });
+  });
+
+  app.post('/api/enrollment', requireAoII, (req, res) => {
+    const body = (req.body ?? {}) as {
+      year?: AcademicYear;
+      gradeLabel?: string;
+      shortLabel?: string;
+      division?: SchoolDivision;
+      enrolledStudents?: number;
+      capacity?: number;
+      teachers?: number;
+      sections?: number;
+      facultyLead?: string;
+      curriculumFocus?: string;
+      assignedTeacherIds?: string[];
+    };
+
+    const year: AcademicYear =
+      body.year && store.enrollmentByYear[body.year]
+        ? body.year
+        : store.backendConfig.activeAcademicYear;
+    const rows = store.enrollmentByYear[year];
+    if (!rows) {
+      res.status(400).json({ error: 'Invalid academic year.' });
+      return;
+    }
+
+    const gradeLabel = String(body.gradeLabel ?? '').trim();
+    if (gradeLabel.length < 2) {
+      res.status(400).json({ error: 'Grade level name must be at least 2 characters.' });
+      return;
+    }
+
+    const division: SchoolDivision =
+      body.division === 'Intermediate (4–6)' ? 'Intermediate (4–6)' : 'Primary (K–3)';
+    const divisionLabel =
+      division === 'Primary (K–3)' ? 'Primary Division' : 'Intermediate Division';
+
+    const capacity = Math.max(1, Math.min(300, Math.round(Number(body.capacity) || 40)));
+    const enrolledStudents = Math.max(
+      0,
+      Math.min(capacity + 50, Math.round(Number(body.enrolledStudents) || 0))
+    );
+    const sections = Math.max(1, Math.min(30, Math.round(Number(body.sections) || 1)));
+
+    const slugBase = gradeLabel
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 24);
+    const id =
+      slugBase && !rows.some((r) => r.id === slugBase)
+        ? slugBase
+        : `${slugBase || 'grade'}-${Date.now().toString(36)}`;
+
+    const assignedTeacherIds = Array.isArray(body.assignedTeacherIds)
+      ? body.assignedTeacherIds.filter((tid) => typeof tid === 'string' && tid.trim().length > 0)
+      : [];
+
+    if (assignedTeacherIds.length > 0) {
+      const idSet = new Set(assignedTeacherIds);
+      const nextAssignedLabel = `${gradeLabel} · ${divisionLabel}`;
+      store.staffRecords = store.staffRecords.map((staff) =>
+        staff.role === 'Teacher' && idSet.has(staff.id)
+          ? { ...staff, assignedGradeId: id, assignedGradeLabel: nextAssignedLabel }
+          : staff
+      );
+    }
+
+    const matchedTeachers = store.staffRecords.filter(
+      (s) => s.role === 'Teacher' && s.assignedGradeId === id
+    );
+    const teachers =
+      body.teachers !== undefined && Number.isFinite(Number(body.teachers))
+        ? Math.max(0, Math.min(50, Math.round(Number(body.teachers))))
+        : matchedTeachers.length || 1;
+    const facultyLead =
+      String(body.facultyLead ?? '').trim() ||
+      matchedTeachers[0]?.fullName ||
+      'Unassigned';
+    const shortLabel =
+      String(body.shortLabel ?? '').trim() ||
+      (gradeLabel.length <= 10 ? gradeLabel : gradeLabel.slice(0, 10));
+    const curriculumFocus =
+      String(body.curriculumFocus ?? '').trim() ||
+      `${gradeLabel} Core Competencies & Enrichment`;
+
+    const maxOrder = rows.reduce((max, r) => Math.max(max, r.gradeOrder ?? 0), -1);
+    const newRow: GradeEnrollmentRow = {
+      id,
+      gradeLabel,
+      shortLabel,
+      gradeOrder: maxOrder + 1,
+      division,
+      enrolledStudents,
+      capacity,
+      teachers,
+      sections,
+      facultyLead,
+      curriculumFocus,
+    };
+
+    store.enrollmentByYear[year] = [...rows, newRow];
+    appendAudit(
+      store,
+      'Enrollment',
+      `AO-II added grade-level roster "${newRow.gradeLabel}" (${newRow.enrolledStudents}/${newRow.capacity} students, ${newRow.teachers} teachers, SY ${year}).`
+    );
+    saveStore(store);
+
+    res.status(201).json({
+      row: newRow,
+      enrollmentByYear: store.enrollmentByYear,
+      staffRecords: store.staffRecords,
+      auditLog: store.auditLog,
+    });
+  });
+
+  app.patch('/api/enrollment/:year/:gradeId', requireAoII, (req, res) => {
+    const year = req.params.year as AcademicYear;
+    const { gradeId } = req.params;
+    const rows = store.enrollmentByYear[year];
+    if (!rows) {
+      res.status(400).json({ error: 'Invalid academic year.' });
+      return;
+    }
+
+    const existing = rows.find((r) => r.id === gradeId);
+    if (!existing) {
+      res.status(404).json({ error: 'Grade-level enrollment row not found.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      gradeLabel?: string;
+      shortLabel?: string;
+      division?: SchoolDivision;
+      enrolledStudents?: number;
+      capacity?: number;
+      teachers?: number;
+      sections?: number;
+      facultyLead?: string;
+      curriculumFocus?: string;
+      assignedTeacherIds?: string[];
+    };
+
+    const gradeLabel =
+      body.gradeLabel !== undefined ? String(body.gradeLabel).trim() : existing.gradeLabel;
+    if (gradeLabel.length < 2) {
+      res.status(400).json({ error: 'Grade level name must be at least 2 characters.' });
+      return;
+    }
+
+    const division: SchoolDivision =
+      body.division === 'Primary (K–3)' || body.division === 'Intermediate (4–6)'
+        ? body.division
+        : existing.division;
+    const divisionLabel =
+      division === 'Primary (K–3)' ? 'Primary Division' : 'Intermediate Division';
+
+    const capacity =
+      body.capacity !== undefined
+        ? Math.max(1, Math.min(300, Math.round(Number(body.capacity) || existing.capacity)))
+        : existing.capacity;
+    const enrolledStudents =
+      body.enrolledStudents !== undefined
+        ? Math.max(0, Math.min(capacity + 50, Math.round(Number(body.enrolledStudents) || 0)))
+        : existing.enrolledStudents;
+    const sections =
+      body.sections !== undefined
+        ? Math.max(1, Math.min(30, Math.round(Number(body.sections) || existing.sections)))
+        : existing.sections;
+
+    const nextAssignedGradeLabel = `${gradeLabel} · ${divisionLabel}`;
+    if (Array.isArray(body.assignedTeacherIds)) {
+      const idSet = new Set(body.assignedTeacherIds);
+      store.staffRecords = store.staffRecords.map((staff) => {
+        if (staff.role !== 'Teacher') return staff;
+        if (idSet.has(staff.id)) {
+          return {
+            ...staff,
+            assignedGradeId: gradeId,
+            assignedGradeLabel: nextAssignedGradeLabel,
+          };
+        }
+        if (staff.assignedGradeId === gradeId) {
+          return {
+            ...staff,
+            assignedGradeId: 'all',
+            assignedGradeLabel: 'All Grades (K–6)',
+          };
+        }
+        return staff;
+      });
+    } else if (gradeLabel !== existing.gradeLabel || division !== existing.division) {
+      store.staffRecords = store.staffRecords.map((staff) =>
+        staff.role === 'Teacher' && staff.assignedGradeId === gradeId
+          ? { ...staff, assignedGradeLabel: nextAssignedGradeLabel }
+          : staff
+      );
+    }
+
+    const matchedTeachers = store.staffRecords.filter(
+      (s) => s.role === 'Teacher' && s.assignedGradeId === gradeId
+    );
+    const teachers =
+      Array.isArray(body.assignedTeacherIds)
+        ? matchedTeachers.length
+        : body.teachers !== undefined
+          ? Math.max(0, Math.min(50, Math.round(Number(body.teachers) || 0)))
+          : existing.teachers;
+
+    const facultyLead =
+      body.facultyLead !== undefined
+        ? String(body.facultyLead).trim() || matchedTeachers[0]?.fullName || 'Unassigned'
+        : Array.isArray(body.assignedTeacherIds)
+          ? matchedTeachers[0]?.fullName || existing.facultyLead
+          : existing.facultyLead;
+
+    const shortLabel =
+      body.shortLabel !== undefined
+        ? String(body.shortLabel).trim() || existing.shortLabel
+        : body.gradeLabel !== undefined
+          ? gradeLabel.length <= 10
+            ? gradeLabel
+            : gradeLabel.slice(0, 10)
+          : existing.shortLabel;
+
+    const curriculumFocus =
+      body.curriculumFocus !== undefined
+        ? String(body.curriculumFocus).trim() || existing.curriculumFocus
+        : existing.curriculumFocus;
+
+    const updated: GradeEnrollmentRow = {
+      ...existing,
+      gradeLabel,
+      shortLabel,
+      division,
+      enrolledStudents,
+      capacity,
+      teachers,
+      sections,
+      facultyLead,
+      curriculumFocus,
+    };
+
+    store.enrollmentByYear[year] = rows.map((row) => (row.id === gradeId ? updated : row));
+    appendAudit(
+      store,
+      'Enrollment',
+      `AO-II updated grade-level roster "${updated.gradeLabel}" (${updated.enrolledStudents}/${updated.capacity} students, ${updated.teachers} teachers, SY ${year}).`
+    );
+    saveStore(store);
+
+    res.json({
+      row: updated,
+      enrollmentByYear: store.enrollmentByYear,
+      staffRecords: store.staffRecords,
+      auditLog: store.auditLog,
+    });
+  });
+
+  app.delete('/api/enrollment/:year/:gradeId', requireAoII, (req, res) => {
+    const year = req.params.year as AcademicYear;
+    const { gradeId } = req.params;
+    const rows = store.enrollmentByYear[year];
+    if (!rows) {
+      res.status(400).json({ error: 'Invalid academic year.' });
+      return;
+    }
+
+    const existing = rows.find((r) => r.id === gradeId);
+    if (!existing) {
+      res.status(404).json({ error: 'Grade-level enrollment row not found.' });
+      return;
+    }
+
+    store.enrollmentByYear[year] = rows.filter((r) => r.id !== gradeId);
+    store.staffRecords = store.staffRecords.map((staff) =>
+      staff.assignedGradeId === gradeId
+        ? { ...staff, assignedGradeId: 'all', assignedGradeLabel: 'All Grades (K–6)' }
+        : staff
+    );
+
+    appendAudit(
+      store,
+      'Enrollment',
+      `AO-II deleted grade-level roster "${existing.gradeLabel}" (${gradeId}, SY ${year}).`
+    );
+    saveStore(store);
+
+    res.json({
+      enrollmentByYear: store.enrollmentByYear,
+      staffRecords: store.staffRecords,
+      auditLog: store.auditLog,
+    });
   });
 
   app.post('/api/teacher-documents/upload', (req, res) => {
@@ -3222,21 +3822,14 @@ async function startServer() {
     const ao2Token = req.header('x-ao2-token') ?? String(req.query.ao2Token ?? '');
     const teacherId = teacherSessions.get(teacherToken);
 
-    const isEndorsedForAo2 = Boolean(
-      doc.endorsedToAo2 ||
-        doc.ao2EndorsementStatus === 'Endorsed/Principal' ||
-        doc.principalReviewStatus === 'Approved' ||
-        doc.principalReviewStatus === 'Endorsed/Principal'
-    );
-
     const isAuthorizedPrincipal = Boolean(principalToken && principalSessions.has(principalToken));
     const isAuthorizedTeacher = Boolean(teacherId && teacherId === doc.teacherId);
-    const isAuthorizedAo2 = Boolean(ao2Token && ao2Sessions.has(ao2Token) && isEndorsedForAo2);
+    const isAuthorizedAo2 = Boolean(ao2Token && ao2Sessions.has(ao2Token));
 
     if (!isAuthorizedPrincipal && !isAuthorizedTeacher && !isAuthorizedAo2) {
       res.status(401).json({
         error:
-          'Authentication required: Sign in as the School Principal, document author, or AO-II (for endorsed documents).',
+          'Authentication required: Sign in as the School Principal, document author, or AO-II administrator.',
       });
       return;
     }
@@ -4123,6 +4716,239 @@ async function startServer() {
     });
   });
 
+  app.post('/api/admin/requisitions', requireAoII, (req, res) => {
+    const body = (req.body ?? {}) as Partial<MaterialRequisition>;
+    const itemName = String(body.itemName ?? '').trim();
+    const category = body.category as MaterialRequisitionCategory;
+    const quantity = Number(body.quantity);
+    const unit = String(body.unit ?? '').trim() || 'pcs';
+    const urgency: RequisitionUrgency = VALID_REQ_URGENCIES.includes(
+      body.urgency as RequisitionUrgency
+    )
+      ? (body.urgency as RequisitionUrgency)
+      : 'Routine';
+    const neededBy = String(body.neededBy ?? '').trim() || undefined;
+    const purpose = String(body.purpose ?? '').trim();
+    const requestedStatus = body.ao2Status as Ao2RequisitionStatus | undefined;
+    const ao2Status: Ao2RequisitionStatus =
+      requestedStatus && VALID_AO2_REQ_STATUSES.includes(requestedStatus)
+        ? requestedStatus
+        : 'Pending Review';
+    const ao2Note = body.ao2Note !== undefined ? String(body.ao2Note).trim() || undefined : undefined;
+
+    if (itemName.length < 2) {
+      res.status(400).json({ error: 'Item or material name must be at least 2 characters.' });
+      return;
+    }
+    if (!VALID_REQ_CATEGORIES.includes(category)) {
+      res.status(400).json({
+        error: 'Select a valid requisition category (School Supplies, Equipment, or Other).',
+      });
+      return;
+    }
+    if (!Number.isFinite(quantity) || quantity < 1) {
+      res.status(400).json({ error: 'Requested quantity must be at least 1.' });
+      return;
+    }
+    if (purpose.length < 4) {
+      res.status(400).json({ error: 'Provide a brief classroom or school purpose.' });
+      return;
+    }
+
+    const token = req.header('x-ao2-token') ?? '';
+    const ao2SessionInfo = ao2Sessions.get(token);
+    const ao2Username =
+      ao2SessionInfo?.username ?? store.ao2Credentials[0]?.username ?? 'ao2';
+    const ao2Staff = ao2SessionInfo
+      ? store.staffRecords.find((s) => s.id === ao2SessionInfo.accountId)
+      : undefined;
+    const ao2DisplayName = ao2Staff?.fullName ?? 'AO-II Administrator';
+
+    const requestedForId = String(body.teacherId ?? '').trim() || ao2Staff?.id || 'staff-danlog-gabrito';
+    const staffMatch = store.staffRecords.find((s) => s.id === requestedForId);
+    const staticMatch = TEACHER_PORTAL_PROFILES.find((t) => t.id === requestedForId);
+    const teacherName =
+      staffMatch?.fullName ??
+      staticMatch?.name ??
+      (requestedForId === ao2Staff?.id ? ao2DisplayName : 'School Administration (AO-II)');
+    const teacherGradeSection =
+      staffMatch?.assignedGradeLabel ??
+      staticMatch?.assignedGradeLabel ??
+      'Administrative & Campus Operations';
+
+    const nowFormatted = new Date().toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+
+    const entry: MaterialRequisition = {
+      id: `req-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      teacherId: requestedForId,
+      teacherName,
+      teacherGradeSection,
+      itemName,
+      category,
+      quantity: Math.round(quantity),
+      unit,
+      urgency,
+      neededBy,
+      purpose,
+      submittedAt: nowFormatted,
+      ao2Status,
+      ao2Note,
+      ...(ao2Status !== 'Pending Review'
+        ? {
+            ao2ReviewedAt: nowFormatted,
+            ao2ReviewedBy: `${ao2DisplayName} (${ao2Username})`,
+          }
+        : {}),
+      ...(ao2Status === 'Endorsed' ? { principalStatus: 'Pending Principal' as const } : {}),
+    };
+
+    store.materialRequisitions.unshift(entry);
+    appendAudit(
+      store,
+      'Requisition',
+      `AO-II added [${entry.category}] material requisition "${entry.itemName}" (${entry.quantity} ${entry.unit}) for ${entry.teacherName}.`,
+      `${ao2DisplayName} (AO-II)`
+    );
+    saveStore(store);
+
+    res.status(201).json({
+      requisition: entry,
+      materialRequisitions: store.materialRequisitions,
+      auditLog: store.auditLog,
+    });
+  });
+
+  app.patch('/api/admin/requisitions/:id', requireAoII, (req, res) => {
+    const { id } = req.params;
+    const existing = store.materialRequisitions.find((r) => r.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Material requisition not found.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Partial<MaterialRequisition>;
+    const itemName =
+      body.itemName !== undefined ? String(body.itemName).trim() : existing.itemName;
+    const category =
+      body.category !== undefined
+        ? (body.category as MaterialRequisitionCategory)
+        : existing.category;
+    const quantity =
+      body.quantity !== undefined ? Number(body.quantity) : existing.quantity;
+    const unit =
+      body.unit !== undefined ? String(body.unit).trim() || 'pcs' : existing.unit;
+    const urgency: RequisitionUrgency =
+      body.urgency !== undefined && VALID_REQ_URGENCIES.includes(body.urgency as RequisitionUrgency)
+        ? (body.urgency as RequisitionUrgency)
+        : existing.urgency;
+    const neededBy =
+      body.neededBy !== undefined
+        ? String(body.neededBy).trim() || undefined
+        : existing.neededBy;
+    const purpose =
+      body.purpose !== undefined ? String(body.purpose).trim() : existing.purpose;
+
+    if (itemName.length < 2) {
+      res.status(400).json({ error: 'Item or material name must be at least 2 characters.' });
+      return;
+    }
+    if (!VALID_REQ_CATEGORIES.includes(category)) {
+      res.status(400).json({
+        error: 'Select a valid requisition category (School Supplies, Equipment, or Other).',
+      });
+      return;
+    }
+    if (!Number.isFinite(quantity) || quantity < 1) {
+      res.status(400).json({ error: 'Requested quantity must be at least 1.' });
+      return;
+    }
+    if (purpose.length < 4) {
+      res.status(400).json({ error: 'Provide a brief classroom or school purpose.' });
+      return;
+    }
+
+    let teacherId = existing.teacherId;
+    let teacherName = existing.teacherName;
+    let teacherGradeSection = existing.teacherGradeSection;
+    if (body.teacherId !== undefined && String(body.teacherId).trim()) {
+      const nextTeacherId = String(body.teacherId).trim();
+      if (nextTeacherId !== existing.teacherId) {
+        const staffMatch = store.staffRecords.find((s) => s.id === nextTeacherId);
+        const staticMatch = TEACHER_PORTAL_PROFILES.find((t) => t.id === nextTeacherId);
+        teacherId = nextTeacherId;
+        teacherName = staffMatch?.fullName ?? staticMatch?.name ?? existing.teacherName;
+        teacherGradeSection =
+          staffMatch?.assignedGradeLabel ??
+          staticMatch?.assignedGradeLabel ??
+          existing.teacherGradeSection;
+      }
+    }
+
+    const token = req.header('x-ao2-token') ?? '';
+    const ao2SessionInfo = ao2Sessions.get(token);
+    const ao2Staff = ao2SessionInfo
+      ? store.staffRecords.find((s) => s.id === ao2SessionInfo.accountId)
+      : undefined;
+    const ao2DisplayName = ao2Staff?.fullName ?? 'AO-II Administrator';
+
+    const updated: MaterialRequisition = {
+      ...existing,
+      teacherId,
+      teacherName,
+      teacherGradeSection,
+      itemName,
+      category,
+      quantity: Math.round(quantity),
+      unit,
+      urgency,
+      neededBy,
+      purpose,
+    };
+
+    store.materialRequisitions = store.materialRequisitions.map((r) => (r.id === id ? updated : r));
+    appendAudit(
+      store,
+      'Requisition',
+      `AO-II updated material requisition "${updated.itemName}" (${updated.quantity} ${updated.unit}, ${updated.teacherName}).`,
+      `${ao2DisplayName} (AO-II)`
+    );
+    saveStore(store);
+
+    res.json({
+      requisition: updated,
+      materialRequisitions: store.materialRequisitions,
+      auditLog: store.auditLog,
+    });
+  });
+
+  app.delete('/api/admin/requisitions/:id', requireAoII, (req, res) => {
+    const { id } = req.params;
+    const existing = store.materialRequisitions.find((r) => r.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Material requisition not found.' });
+      return;
+    }
+
+    store.materialRequisitions = store.materialRequisitions.filter((r) => r.id !== id);
+    appendAudit(
+      store,
+      'Requisition',
+      `AO-II deleted material requisition "${existing.itemName}" (${id}).`
+    );
+    saveStore(store);
+
+    res.json({
+      materialRequisitions: store.materialRequisitions,
+      auditLog: store.auditLog,
+    });
+  });
+
   app.patch('/api/admin/requisitions/:id/ao2-review', requireAoII, (req, res) => {
     const { id } = req.params;
     const existing = store.materialRequisitions.find((r) => r.id === id);
@@ -4835,6 +5661,12 @@ async function startServer() {
     if (!fs.existsSync(UPLOADS_DIR)) {
       fs.mkdirSync(UPLOADS_DIR, { recursive: true });
     }
+    const oldPrefix = `act_${postId}_`;
+    for (const existingFile of fs.readdirSync(UPLOADS_DIR)) {
+      if (existingFile.startsWith(oldPrefix)) {
+        fs.rmSync(path.join(UPLOADS_DIR, existingFile), { force: true });
+      }
+    }
     const safeName = sanitizeFileName(rawFileName);
     const filePath = path.join(UPLOADS_DIR, `act_${postId}_${safeName}`);
     const maxBytes = 25 * 1024 * 1024;
@@ -4889,6 +5721,83 @@ async function startServer() {
     res.setHeader('Content-Type', getMimeTypeForFile(match));
     res.setHeader('Cache-Control', 'public, max-age=3600');
     fs.createReadStream(fullPath).pipe(res);
+  });
+
+  app.patch('/api/activities/:postId', requireAoII, (req, res) => {
+    const { postId } = req.params;
+    const target = store.activityPosts.find((p) => p.id === postId);
+    if (!target) {
+      res.status(404).json({ error: 'Activity post not found.' });
+      return;
+    }
+
+    const body = req.body as {
+      title?: string;
+      category?: ActivityPostCategory;
+      dateConducted?: string;
+      participants?: string;
+      location?: string;
+      description?: string;
+      image?: string;
+      imageAlt?: string;
+    };
+
+    const title = body.title !== undefined ? String(body.title).trim() : target.title;
+    const description =
+      body.description !== undefined ? String(body.description).trim() : target.description;
+    if (title.length < 3 || description.length < 5) {
+      res.status(400).json({
+        error: 'Provide a clear activity title and description (at least 5 characters).',
+      });
+      return;
+    }
+
+    const category: ActivityPostCategory =
+      body.category === 'STEM & Labs' ||
+      body.category === 'Arts & Music' ||
+      body.category === 'Athletics & Field'
+        ? body.category
+        : target.category;
+
+    const updated: ActivityPostItem = {
+      ...target,
+      title,
+      category,
+      dateConducted:
+        body.dateConducted !== undefined
+          ? String(body.dateConducted).trim() || target.dateConducted
+          : target.dateConducted,
+      participants:
+        body.participants !== undefined
+          ? String(body.participants).trim() || 'Danlog Elementary Pupils'
+          : target.participants,
+      location:
+        body.location !== undefined
+          ? String(body.location).trim() || 'Danlog Elementary Campus'
+          : target.location,
+      description,
+      image:
+        body.image !== undefined && String(body.image).trim()
+          ? String(body.image).trim()
+          : target.image,
+      imageAlt:
+        body.imageAlt !== undefined && String(body.imageAlt).trim()
+          ? String(body.imageAlt).trim()
+          : `${title} — Danlog Elementary School activity`,
+    };
+
+    store.activityPosts = store.activityPosts.map((p) => (p.id === postId ? updated : p));
+    appendAudit(
+      store,
+      'Community Posts',
+      `AO-II updated Student Life & Activities post "${updated.title}".`
+    );
+    saveStore(store);
+    res.json({
+      post: updated,
+      activityPosts: store.activityPosts,
+      auditLog: store.auditLog,
+    });
   });
 
   app.delete('/api/activities/:postId', requireAoII, (req, res) => {
@@ -6343,16 +7252,29 @@ async function startServer() {
   });
 
   app.patch('/api/admin/database/enrollment-row', requireAoII, (req, res) => {
-    const { year, gradeId, enrolledStudents, capacity, teachers, sections, facultyLead } =
-      req.body as {
-        year: AcademicYear;
-        gradeId: string;
-        enrolledStudents?: number;
-        capacity?: number;
-        teachers?: number;
-        sections?: number;
-        facultyLead?: string;
-      };
+    const {
+      year,
+      gradeId,
+      gradeLabel,
+      division,
+      enrolledStudents,
+      capacity,
+      teachers,
+      sections,
+      facultyLead,
+      curriculumFocus,
+    } = req.body as {
+      year: AcademicYear;
+      gradeId: string;
+      gradeLabel?: string;
+      division?: SchoolDivision;
+      enrolledStudents?: number;
+      capacity?: number;
+      teachers?: number;
+      sections?: number;
+      facultyLead?: string;
+      curriculumFocus?: string;
+    };
 
     const rows = store.enrollmentByYear[year];
     if (!rows) {
@@ -6368,34 +7290,49 @@ async function startServer() {
 
     store.enrollmentByYear[year] = rows.map((row: GradeEnrollmentRow) => {
       if (row.id !== gradeId) return row;
+      const nextLabel =
+        gradeLabel !== undefined && gradeLabel.trim().length >= 2
+          ? gradeLabel.trim()
+          : row.gradeLabel;
+      const nextDivision: SchoolDivision =
+        division === 'Primary (K–3)' || division === 'Intermediate (4–6)'
+          ? division
+          : row.division;
       const nextCap =
         capacity !== undefined
-          ? Math.max(10, Math.min(200, Math.round(Number(capacity) || row.capacity)))
+          ? Math.max(1, Math.min(300, Math.round(Number(capacity) || row.capacity)))
           : row.capacity;
       const nextEnrolled =
         enrolledStudents !== undefined
-          ? Math.max(0, Math.min(nextCap + 25, Math.round(Number(enrolledStudents) || 0)))
+          ? Math.max(0, Math.min(nextCap + 50, Math.round(Number(enrolledStudents) || 0)))
           : row.enrolledStudents;
       const nextTeachers =
         teachers !== undefined
-          ? Math.max(1, Math.min(35, Math.round(Number(teachers) || 1)))
+          ? Math.max(0, Math.min(50, Math.round(Number(teachers) || 0)))
           : row.teachers;
       const nextSections =
         sections !== undefined
-          ? Math.max(1, Math.min(20, Math.round(Number(sections) || 1)))
+          ? Math.max(1, Math.min(30, Math.round(Number(sections) || 1)))
           : row.sections;
       const nextLead =
         facultyLead !== undefined && facultyLead.trim().length > 1
           ? facultyLead.trim()
           : row.facultyLead;
+      const nextFocus =
+        curriculumFocus !== undefined && curriculumFocus.trim().length > 1
+          ? curriculumFocus.trim()
+          : row.curriculumFocus;
 
       return {
         ...row,
+        gradeLabel: nextLabel,
+        division: nextDivision,
         capacity: nextCap,
         enrolledStudents: nextEnrolled,
         teachers: nextTeachers,
         sections: nextSections,
         facultyLead: nextLead,
+        curriculumFocus: nextFocus,
       };
     });
 

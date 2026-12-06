@@ -74,6 +74,7 @@ export function Ao2StaffStudentsManager({
   // --- STAFF FILTER & FORM STATE ---
   const [staffSearch, setStaffSearch] = useState('');
   const [staffRoleFilter, setStaffRoleFilter] = useState<'ALL' | StaffRole>('ALL');
+  const [staffDepartmentFilter, setStaffDepartmentFilter] = useState<string>('ALL');
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [newStaffFullName, setNewStaffFullName] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<StaffRole>('Teacher');
@@ -160,10 +161,31 @@ export function Ao2StaffStudentsManager({
     [staffRecords]
   );
 
+  const teacherDepartmentGroups = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of teacherOptions) {
+      const dept = (t.department || 'General Faculty').trim();
+      map.set(dept, (map.get(dept) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).map(([department, count]) => ({ department, count }));
+  }, [teacherOptions]);
+
+  const allDepartments = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of staffRecords) {
+      const dept = (s.department || '').trim();
+      if (dept) set.add(dept);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [staffRecords]);
+
   const filteredStaff = useMemo(() => {
     const q = staffSearch.trim().toLowerCase();
     return staffRecords.filter((s) => {
       const matchesRole = staffRoleFilter === 'ALL' || s.role === staffRoleFilter;
+      const matchesDept =
+        staffDepartmentFilter === 'ALL' ||
+        (s.department || 'General Faculty').trim() === staffDepartmentFilter;
       const matchesQ =
         !q ||
         s.fullName.toLowerCase().includes(q) ||
@@ -171,9 +193,9 @@ export function Ao2StaffStudentsManager({
         s.department.toLowerCase().includes(q) ||
         s.assignedGradeLabel.toLowerCase().includes(q) ||
         (s.portalUsername ?? '').toLowerCase().includes(q);
-      return matchesRole && matchesQ;
+      return matchesRole && matchesDept && matchesQ;
     });
-  }, [staffRecords, staffRoleFilter, staffSearch]);
+  }, [staffRecords, staffRoleFilter, staffDepartmentFilter, staffSearch]);
 
   const filteredStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -382,6 +404,90 @@ export function Ao2StaffStudentsManager({
          ================================================================= */}
       {subTab === 'staff' && (
         <div className="space-y-4">
+          <datalist id="ao2-staff-departments">
+            {allDepartments.map((dept) => (
+              <option key={dept} value={dept} />
+            ))}
+          </datalist>
+
+          {/* Teachers by Department Interactive Bar */}
+          {teacherDepartmentGroups.length > 0 && (
+            <div className="bg-white rounded-xl border border-[#D2DFD7] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-[#111315]">
+                    Teachers by Department ({teacherOptions.length} Teachers)
+                  </div>
+                  <div className="text-[11px] text-[#525866]">
+                    Click a department to filter teachers for quick edit/delete, or add a teacher
+                    directly into that department.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewStaffRole('Teacher');
+                    if (staffDepartmentFilter !== 'ALL') {
+                      setNewStaffDepartment(staffDepartmentFilter);
+                    }
+                    setShowAddStaff(true);
+                  }}
+                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white rounded-lg cursor-pointer hover:opacity-95 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>
+                    {staffDepartmentFilter !== 'ALL'
+                      ? `Add Teacher to ${staffDepartmentFilter}`
+                      : 'Add Teacher by Department'}
+                  </span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffDepartmentFilter('ALL');
+                    setStaffRoleFilter('ALL');
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border cursor-pointer ${
+                    staffDepartmentFilter === 'ALL' && staffRoleFilter === 'ALL'
+                      ? 'bg-[#0B291E] text-white border-[#0B291E]'
+                      : 'bg-[#F8F9FA] text-[#525866] border-[#DCE0E6] hover:text-[#111315]'
+                  }`}
+                >
+                  All Staff ({staffRecords.length})
+                </button>
+                {teacherDepartmentGroups.map((g) => {
+                  const active =
+                    staffDepartmentFilter === g.department && staffRoleFilter === 'Teacher';
+                  return (
+                    <button
+                      key={g.department}
+                      type="button"
+                      onClick={() => {
+                        if (active) {
+                          setStaffDepartmentFilter('ALL');
+                          setStaffRoleFilter('ALL');
+                        } else {
+                          setStaffRoleFilter('Teacher');
+                          setStaffDepartmentFilter(g.department);
+                        }
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer ${
+                        active
+                          ? 'bg-[#ECFDF5] text-[#065F46] border-[#15803D]'
+                          : 'bg-[#F8F9FA] text-[#3F4A44] border-[#DCE0E6] hover:bg-[#F1F5F9]'
+                      }`}
+                    >
+                      {g.department} ({g.count})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="bg-white rounded-xl border border-[#E2E5E9] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 flex-1">
               <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -406,6 +512,20 @@ export function Ao2StaffStudentsManager({
                 <option value="Principal">Principal</option>
                 <option value="Administrative Officer">Administrative Officer</option>
                 <option value="Support Staff">Support Staff</option>
+              </select>
+
+              <select
+                value={staffDepartmentFilter}
+                onChange={(e) => setStaffDepartmentFilter(e.target.value)}
+                aria-label="Filter staff by department"
+                className="px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA] max-w-[240px]"
+              >
+                <option value="ALL">All Departments ({allDepartments.length})</option>
+                {allDepartments.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -473,6 +593,7 @@ export function Ao2StaffStudentsManager({
                   </label>
                   <input
                     type="text"
+                    list="ao2-staff-departments"
                     value={newStaffDepartment}
                     onChange={(e) => setNewStaffDepartment(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-lg border border-[#DCE0E6] bg-[#F8F9FA]"
@@ -727,6 +848,7 @@ export function Ao2StaffStudentsManager({
                                     </label>
                                     <input
                                       type="text"
+                                      list="ao2-staff-departments"
                                       value={editStaffDraft.department}
                                       onChange={(e) =>
                                         setEditStaffDraft((p) => ({

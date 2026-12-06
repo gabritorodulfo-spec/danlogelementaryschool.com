@@ -1,11 +1,13 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
   Megaphone,
+  Pencil,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   ActivityPostCategory,
@@ -39,7 +41,20 @@ interface PortalPostPublisherProps {
     description: string;
     imageFile?: File | null;
   }) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateActivityPost?: (
+    postId: string,
+    payload: {
+      title: string;
+      category: ActivityPostCategory;
+      dateConducted: string;
+      participants: string;
+      location: string;
+      description: string;
+      imageFile?: File | null;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteActivityPost: (postId: string) => Promise<{ ok: boolean; error?: string }>;
+  initialTargetFeed?: 'home' | 'activity';
 }
 
 export function PortalPostPublisher({
@@ -52,9 +67,16 @@ export function PortalPostPublisher({
   onCreateHomePost,
   onDeleteHomePost,
   onCreateActivityPost,
+  onUpdateActivityPost,
   onDeleteActivityPost,
+  initialTargetFeed = 'home',
 }: PortalPostPublisherProps) {
-  const [targetFeed, setTargetFeed] = useState<'home' | 'activity'>('home');
+  const formCardRef = useRef<HTMLDivElement | null>(null);
+  const [targetFeed, setTargetFeed] = useState<'home' | 'activity'>(initialTargetFeed);
+
+  useEffect(() => {
+    setTargetFeed(initialTargetFeed);
+  }, [initialTargetFeed]);
 
   // Website Post State
   const [homeTitle, setHomeTitle] = useState('');
@@ -84,31 +106,81 @@ export function PortalPostPublisher({
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackSuccess, setFeedbackSuccess] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
-      if (homePreviewUrl) URL.revokeObjectURL(homePreviewUrl);
+      if (homePreviewUrl && homePreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(homePreviewUrl);
+      }
     };
   }, [homePreviewUrl]);
 
   useEffect(() => {
     return () => {
-      if (actPreviewUrl) URL.revokeObjectURL(actPreviewUrl);
+      if (actPreviewUrl && actPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(actPreviewUrl);
+      }
     };
   }, [actPreviewUrl]);
 
   const handleHomeFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
-    if (homePreviewUrl) URL.revokeObjectURL(homePreviewUrl);
+    if (homePreviewUrl && homePreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(homePreviewUrl);
+    }
     setHomeImageFile(file);
     setHomePreviewUrl(file ? URL.createObjectURL(file) : '');
   };
 
   const handleActFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
-    if (actPreviewUrl) URL.revokeObjectURL(actPreviewUrl);
+    if (actPreviewUrl && actPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(actPreviewUrl);
+    }
     setActImageFile(file);
     setActPreviewUrl(file ? URL.createObjectURL(file) : '');
+  };
+
+  const resetActivityForm = () => {
+    setEditingActivityId(null);
+    setActTitle('');
+    setActCategory('STEM & Labs');
+    setActDate(
+      new Date().toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    );
+    setActParticipants('');
+    setActLocation('');
+    setActDescription('');
+    setActImageFile(null);
+    if (actPreviewUrl && actPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(actPreviewUrl);
+    }
+    setActPreviewUrl('');
+  };
+
+  const handleStartEditActivity = (act: ActivityPostItem) => {
+    setTargetFeed('activity');
+    setEditingActivityId(act.id);
+    setActTitle(act.title);
+    setActCategory(act.category);
+    setActDate(act.dateConducted);
+    setActParticipants(act.participants);
+    setActLocation(act.location);
+    setActDescription(act.description);
+    setActImageFile(null);
+    if (actPreviewUrl && actPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(actPreviewUrl);
+    }
+    setActPreviewUrl(act.image);
+    setFeedbackError('');
+    setFeedbackSuccess('');
+    setConfirmDeleteId(null);
+    formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   const handleSubmitHome = async (e: FormEvent) => {
@@ -136,7 +208,9 @@ export function PortalPostPublisher({
     setHomeContent('');
     setHomePinned(false);
     setHomeImageFile(null);
-    if (homePreviewUrl) URL.revokeObjectURL(homePreviewUrl);
+    if (homePreviewUrl && homePreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(homePreviewUrl);
+    }
     setHomePreviewUrl('');
     setFeedbackSuccess(
       'Published! Your post is now live on the website for public viewing.'
@@ -152,6 +226,30 @@ export function PortalPostPublisher({
       return;
     }
     setIsSubmitting(true);
+
+    if (editingActivityId && onUpdateActivityPost) {
+      const updatedTitle = actTitle.trim();
+      const res = await onUpdateActivityPost(editingActivityId, {
+        title: updatedTitle,
+        category: actCategory,
+        dateConducted: actDate.trim(),
+        participants: actParticipants.trim() || 'Danlog Elementary Pupils',
+        location: actLocation.trim() || 'Danlog Elementary Campus',
+        description: actDescription.trim(),
+        imageFile: actImageFile,
+      });
+      setIsSubmitting(false);
+      if (!res.ok) {
+        setFeedbackError(res.error || 'Could not save activity changes.');
+        return;
+      }
+      resetActivityForm();
+      setFeedbackSuccess(
+        `Saved! Updates to "${updatedTitle}" are now live in Student Life & Activities Conducted.`
+      );
+      return;
+    }
+
     const res = await onCreateActivityPost({
       title: actTitle.trim(),
       category: actCategory,
@@ -166,13 +264,7 @@ export function PortalPostPublisher({
       setFeedbackError(res.error || 'Could not publish activity photo.');
       return;
     }
-    setActTitle('');
-    setActParticipants('');
-    setActLocation('');
-    setActDescription('');
-    setActImageFile(null);
-    if (actPreviewUrl) URL.revokeObjectURL(actPreviewUrl);
-    setActPreviewUrl('');
+    resetActivityForm();
     setFeedbackSuccess(
       'Published! Your activity and photo now appear in Student Life & Activities Conducted for viewing.'
     );
@@ -180,7 +272,10 @@ export function PortalPostPublisher({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-xl border border-[#E2E5E9] p-6 space-y-5">
+      <div
+        ref={formCardRef}
+        className="bg-white rounded-xl border border-[#E2E5E9] p-6 space-y-5"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E2E5E9] pb-4">
           <div className="space-y-1">
             <div
@@ -354,6 +449,22 @@ export function PortalPostPublisher({
           </form>
         ) : (
           <form onSubmit={handleSubmitActivity} className="space-y-4">
+            {editingActivityId && (
+              <div className="rounded-lg border border-[#F59E0B] bg-[#FEF3C7]/70 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
+                <span>
+                  <strong>Editing Student Life &amp; Activities Item:</strong> Update any fields or
+                  upload a new photograph below, then click <strong>Save Activity Changes</strong>.
+                </span>
+                <button
+                  type="button"
+                  onClick={resetActivityForm}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#F59E0B] font-semibold text-[#92400E] hover:bg-[#FFFBEB] cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Cancel Edit</span>
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-[#111315] mb-1">
@@ -464,14 +575,29 @@ export function PortalPostPublisher({
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[#E2E5E9]">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-[#E2E5E9]">
+              {editingActivityId && (
+                <button
+                  type="button"
+                  onClick={resetActivityForm}
+                  className="px-4 py-2 text-xs font-semibold text-[#525866] bg-[#F8F9FA] hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={isSubmitting}
                 style={{ backgroundColor: accentColor }}
                 className="px-5 py-2 text-xs font-semibold text-white rounded-lg hover:opacity-95 disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {isSubmitting ? 'Uploading & Publishing...' : 'Publish to Student Life & Activities'}
+                {isSubmitting
+                  ? editingActivityId
+                    ? 'Saving Changes...'
+                    : 'Uploading & Publishing...'
+                  : editingActivityId
+                    ? 'Save Activity Changes'
+                    : 'Publish to Student Life & Activities'}
               </button>
             </div>
           </form>
@@ -542,19 +668,25 @@ export function PortalPostPublisher({
         <div className="bg-white rounded-xl border border-[#E2E5E9] overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#E2E5E9] bg-[#F8FAFC] flex items-center justify-between">
             <h5 className="text-xs font-semibold text-[#111315] tabular-nums">
-              Uploaded Student Life &amp; Activities ({activityPosts.length})
+              Student Life &amp; Activities Conducted ({activityPosts.length})
             </h5>
           </div>
           <div className="divide-y divide-[#E2E5E9] max-h-96 overflow-y-auto">
             {activityPosts.length === 0 ? (
               <p className="p-6 text-xs text-center text-[#525866]">
-                No custom uploaded activities yet. Built-in campus gallery photos remain active.
+                No Student Life &amp; Activities entries yet. Use the form above to add one.
               </p>
             ) : (
               activityPosts.map((act) => {
-                const canDelete = actorRole === 'AO-II';
+                const canManage = actorRole === 'AO-II';
+                const isBeingEdited = editingActivityId === act.id;
                 return (
-                  <div key={act.id} className="p-4 flex items-start justify-between gap-3">
+                  <div
+                    key={act.id}
+                    className={`p-4 flex items-start justify-between gap-3 ${
+                      isBeingEdited ? 'bg-[#FEF3C7]/45' : ''
+                    }`}
+                  >
                     <div className="flex items-start gap-3 min-w-0">
                       <div className="w-14 h-14 rounded-lg overflow-hidden bg-[#EAEDF1] shrink-0">
                         <ResilientImage
@@ -567,7 +699,7 @@ export function PortalPostPublisher({
                       </div>
                       <div className="space-y-1 min-w-0">
                         <div className="text-[11px] text-[#525866]">
-                          {act.category} · {act.dateConducted} · {act.authorName} ({act.authorRole})
+                          {act.category} · {act.dateConducted} · {act.location}
                         </div>
                         <div className="text-xs font-semibold text-[#111315] truncate">
                           {act.title}
@@ -575,37 +707,54 @@ export function PortalPostPublisher({
                         <p className="text-[11px] text-[#525866] line-clamp-2">{act.description}</p>
                       </div>
                     </div>
-                    {canDelete &&
-                      (confirmDeleteId === act.id ? (
-                        <div className="inline-flex items-center gap-1.5 shrink-0">
+                    {canManage && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onUpdateActivityPost && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              await onDeleteActivityPost(act.id);
-                              setConfirmDeleteId(null);
-                            }}
-                            className="text-[11px] font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                            onClick={() => handleStartEditActivity(act)}
+                            aria-label={`Edit ${act.title}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#111315] bg-[#F8FAFC] hover:bg-[#EAEDF1] border border-[#DCE0E6] rounded-md cursor-pointer"
                           >
-                            Confirm
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
                           </button>
+                        )}
+                        {confirmDeleteId === act.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onDeleteActivityPost(act.id);
+                                if (editingActivityId === act.id) {
+                                  resetActivityForm();
+                                }
+                                setConfirmDeleteId(null);
+                              }}
+                              className="text-[11px] font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="text-[11px] text-[#525866] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="text-[11px] text-[#525866] cursor-pointer"
+                            onClick={() => setConfirmDeleteId(act.id)}
+                            aria-label={`Delete ${act.title}`}
+                            className="p-1.5 text-[#525866] hover:text-[#B91C1C] cursor-pointer"
                           >
-                            Cancel
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(act.id)}
-                          aria-label={`Delete ${act.title}`}
-                          className="p-1.5 text-[#525866] hover:text-[#B91C1C] cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ))}
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })

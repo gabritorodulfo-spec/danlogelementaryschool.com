@@ -70,7 +70,7 @@ export function SchoolCalendar({
               School Calendar of Activities
             </p>
             <h2 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[#111315]">
-              Upcoming academic symposia, arts recitals, athletics, and family dates.
+              Upcoming School Activities for SY:2026-2027
             </h2>
             <p className="text-sm md:text-base text-[#525866]">
               Filter the 2026–2027 term calendar by month or school division and bookmark key dates
